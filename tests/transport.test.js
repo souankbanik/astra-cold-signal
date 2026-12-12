@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {once} from 'node:events'
 import {WebSocket} from 'ws'
 import {gameServer} from '../server/start.mjs'
+import vercelServer from '../api/rooms.js'
+import {PROTOCOL} from '../src/net/protocol.js'
 import {unpackFighter} from '../src/net/protocol.js'
 const wait=ms=>new Promise(r=>setTimeout(r,ms))
 async function until(check){
@@ -12,6 +14,33 @@ async function until(check){
   }
   throw Error('Timed out waiting for a room message: '+String(check))
 }
+test('Vercel accepts a host and guest through the public and rewritten paths',{timeout:10000},async()=>{
+  vercelServer.listen(0,'127.0.0.1')
+  await once(vercelServer,'listening')
+  const addr='127.0.0.1:'+vercelServer.address().port
+  const sockets=[]
+  async function request(path,message){
+    const ws=new WebSocket('ws://'+addr+path)
+    sockets.push(ws)
+    await once(ws,'open')
+    const reply=once(ws,'message')
+    ws.send(JSON.stringify({...message,protocol:PROTOCOL}))
+    return JSON.parse((await reply)[0].toString())
+  }
+  try{
+    const probe=await fetch('http://'+addr+'/api/rooms')
+    assert.equal(probe.status,426)
+    await probe.text()
+    const host=await request('/rooms',{type:'create',size:1,name:'Rook'})
+    assert.equal(host.type,'room')
+    const guest=await request('/api/rooms?test=1',{type:'join',code:host.code,name:'Echo'})
+    assert.equal(guest.code,host.code)
+    assert.deepEqual(guest.seats.map(s=>s.name),['Rook','Echo'])
+  }finally{
+    sockets.forEach(s=>s.terminate())
+    vercelServer.close()
+  }
+})
 test('private game server synchronizes 2, 4 and 8 separate WebSocket clients', {timeout:35000}, async()=>{
   const {server,hub,stop}=gameServer()
   server.listen(0,'127.0.0.1')

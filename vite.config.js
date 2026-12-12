@@ -2,6 +2,7 @@ import {defineConfig} from 'vite'
 import {attachRooms} from './server/ws.mjs'
 const serveRooms=server=>{if(server.httpServer)attachRooms(server.httpServer)}
 export default defineConfig({
+  define:{'import.meta.env.ASTRA_VERCEL':JSON.stringify(process.env.VERCEL==='1')},
   plugins:[{name:'astra-rooms',configureServer:serveRooms,configurePreviewServer:serveRooms}],
   server:{
     // The map and atlas authoring tools write large binaries during playtests.

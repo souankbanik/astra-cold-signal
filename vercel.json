@@ -1,0 +1,8 @@
+{
+  "functions": {
+    "api/rooms.js": { "maxDuration": 300 }
+  },
+  "rewrites": [
+    { "source": "/rooms", "destination": "/api/rooms" }
+  ]
+}

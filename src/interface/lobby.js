@@ -9,6 +9,11 @@ export class Lobby {
     $('callsign').value=settings.name
     $('bot-level').selectedIndex=settings.difficulty
     const standalone=location.protocol==='file:'
+    this.vercel=!standalone&&(import.meta.env.ASTRA_VERCEL||location.hostname.endsWith('.vercel.app'))
+    if(this.vercel){
+      $('network').value='direct'
+      $('network').querySelector('[value=server]').textContent='Server (5 min)'
+    }
     if(standalone){
       $('network').value='direct'
       $('transport').hidden=true
@@ -46,6 +51,7 @@ export class Lobby {
   tip(){
     $('net-tip').textContent=$('network').value==='direct'?
       'Direct uses PeerJS to connect browsers. Share the code and keep the host tab open.':
+      this.vercel?'Short test rooms only. Connections end after 5 minutes. Use Direct for full matches.':
       'Friends open this game on the same server and enter your room code.'
   }
   async copy(text){

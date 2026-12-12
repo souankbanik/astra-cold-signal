@@ -27,6 +27,12 @@ In every format, bots fill vacancies and replace departing players. Friends can 
 
 **Server** codes start with S. Everyone must open the same running game server URL. Use the server package on a shared network or deploy it to a Node host that supports WebSockets at `/rooms`. On Windows with Node installed, extract the server zip and double-click **Start server.cmd**. Give friends on your local network the printed network address. The 127.0.0.1 address works only on the host computer. No public hosting is bundled.
 
+### Vercel
+
+Use the Vite preset with the project root as the root directory. Vercel builds the game and deploys `api/rooms.js` as a Node function. The `/rooms` rewrite handles WebSocket connections. A regular HTTP request to that path returns 426.
+
+Direct is the default on Vercel. Keep the host tab open for a full match. Server mode is for short tests. Its five-minute connection limit includes time in the lobby, and players routed to different function instances cannot share an in-memory room. If a friend cannot join, create a Direct room and share the new P code. For full-length dedicated matches, run `npm run build` and `npm start` on a persistent Node host.
+
 ## Rules and controls
 
 Each opposing elimination gives your team one point. Friendly fire is off. Reach the goal or lead when time expires. Equal scores at timeout result in a draw. Damage assists and precision bonuses increase personal points. You respawn after three seconds. Brief spawn protection ends if you attack or use a pulse. Your suit recovers health out of danger. Cyan tags identify your team. Enemies show on the radar when firing or disrupted.
