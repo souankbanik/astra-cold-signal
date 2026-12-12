@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: astra-cold-signal-rooms
+    runtime: node
+    region: singapore
+    plan: free
+    autoDeployTrigger: "off"
+    buildCommand: npm ci --omit=dev --no-audit --no-fund
+    startCommand: node server/rooms-only.mjs
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "24"

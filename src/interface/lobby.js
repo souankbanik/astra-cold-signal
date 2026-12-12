@@ -1,7 +1,7 @@
 import {$,remember} from './menu.js'
 import {DEFAULT_GOALS,cleanName,TEAMS,rulesets} from '../game/rules.js'
 import {VALID_CODE,CODE_ERROR,normalizeCode} from '../net/protocol.js'
-import {Connection} from '../net/client.js'
+import {Connection,roomServer} from '../net/client.js'
 
 export class Lobby {
   constructor(settings,actions){
@@ -9,7 +9,7 @@ export class Lobby {
     $('callsign').value=settings.name
     $('bot-level').selectedIndex=settings.difficulty
     const standalone=location.protocol==='file:'
-    this.vercel=!standalone&&(import.meta.env.ASTRA_VERCEL||location.hostname.endsWith('.vercel.app'))
+    this.vercel=!standalone&&!roomServer&&(import.meta.env.ASTRA_VERCEL||location.hostname.endsWith('.vercel.app'))
     if(this.vercel){
       $('network').value='direct'
       $('network').querySelector('[value=server]').textContent='Server (5 min)'
@@ -52,6 +52,7 @@ export class Lobby {
     $('net-tip').textContent=$('network').value==='direct'?
       'Direct uses PeerJS to connect browsers. Share the code and keep the host tab open.':
       this.vercel?'Short test rooms only. Connections end after 5 minutes. Use Direct for full matches.':
+      roomServer?'Dedicated server. The first room after a break may take a minute to open.':
       'Friends open this game on the same server and enter your room code.'
   }
   async copy(text){
@@ -98,6 +99,7 @@ export class Lobby {
     const conn=this.connection=new Connection(m=>this.message(m),msg=>this.leave(msg))
     this.view()
     this.note(host?'Creating room…':'Connecting to '+code+'…')
+    if(roomServer&&!direct)this.note('Connecting to server… Allow about a minute if it was asleep.')
     conn.open(host?{type:'create',name,size:this.size,goal:Number($('goal').value),difficulty:$('bot-level').selectedIndex}:
       {type:'join',code,name},direct)
   }

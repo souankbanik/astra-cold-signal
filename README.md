@@ -33,6 +33,12 @@ Use the Vite preset with the project root as the root directory. Vercel builds t
 
 Direct is the default on Vercel. Keep the host tab open for a full match. Server mode is for short tests. Its five-minute connection limit includes time in the lobby, and players routed to different function instances cannot share an in-memory room. If a friend cannot join, create a Direct room and share the new P code. For full-length dedicated matches, run `npm run build` and `npm start` on a persistent Node host.
 
+### Dedicated room service with a Vercel frontend
+
+To keep the game assets on Vercel, deploy the Node service described in [render.yaml](render.yaml). It only needs `npm ci --omit=dev` and `node server/rooms-only.mjs`. Check that `/healthz` returns HTTP 200. Set the Vercel production build variable `VITE_ROOM_SERVER` to the HTTPS origin of the service and rebuild. This is a public address, so never include credentials. The browser opens a secure WebSocket directly to that host at `/rooms`. Remove the variable and rebuild to restore the Vercel-only setup.
+
+Server mode becomes the default when the external origin is configured. The client retries the handshake for up to 105 seconds while the service wakes up. Active matches have no five-minute hosting cutoff. Rooms live in memory, so restarting the process clears them. Deploy when no one is playing. Free usage is subject to the host's monthly quotas.
+
 ## Rules and controls
 
 Each opposing elimination gives your team one point. Friendly fire is off. Reach the goal or lead when time expires. Equal scores at timeout result in a draw. Damage assists and precision bonuses increase personal points. You respawn after three seconds. Brief spawn protection ends if you attack or use a pulse. Your suit recovers health out of danger. Cyan tags identify your team. Enemies show on the radar when firing or disrupted.

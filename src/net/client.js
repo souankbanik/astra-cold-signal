@@ -1,6 +1,7 @@
 import {RoomHub} from './rooms.js'
 import {PROTOCOL,makeCode} from './protocol.js'
 const address=code=>'astra-cold-tdm-v1-'+code
+export const roomServer=import.meta.env.VITE_ROOM_SERVER
 
 // Both transports carry the same rooms protocol. Direct games have a single
 // authority in the host browser. WebSocket games run on the shared server.
@@ -23,7 +24,7 @@ export class Connection {
     if(this.peer && this.request?.type==='create'){
       for(const link of this.links)if(link.open)link.send(JSON.stringify({type:'closed',message:'The host closed the Direct room.'}))
     }
-    clearTimeout(this.watch);clearInterval(this.heartbeat)
+    clearTimeout(this.watch);clearTimeout(this.retry);clearInterval(this.heartbeat)
     this.stop?.()
     this.local?.disconnect()
     this.socket?.close()
@@ -68,16 +69,28 @@ export class Connection {
   }
   async open(request,direct){
     this.request=request
-    const offline='No room server at this address. Use Direct or open the shared game server.'
-    this.watch=setTimeout(()=>this.fail(direct?'Direct connection timed out. Check the code, or use the shared server.':offline),direct?18500:7000)
+    const offline=roomServer?'Room server unavailable. Try again or use Direct.':'No room server at this address. Use Direct or open the shared game server.'
+    this.watch=setTimeout(()=>this.fail(direct?'Direct connection timed out. Check the code, or use the shared server.':offline),direct?18500:roomServer?105000:7000)
     try{
       if(!direct){
         if(!location.host)return this.fail('Open the same server link as your friend to join this room.')
-        const socket=this.socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/rooms')
-        socket.onmessage=e=>this.receive(e.data)
-        socket.onclose=()=>this.fail(this.connected?'Connection lost. Rejoin with your room code.':offline)
-        socket.onerror=()=>this.fail(offline)
-        socket.onopen=()=>this.begin(text=>{if(socket.readyState===1)socket.send(text)})
+        const url=new URL('/rooms',roomServer||location.origin)
+        url.protocol=url.protocol==='https:'?'wss:':'ws:'
+        const connect=()=>{
+          if(this.closed)return
+          let socket
+          try{socket=this.socket=new WebSocket(url.href)}catch{return this.fail(offline)}
+          socket.onmessage=e=>this.receive(e.data)
+          socket.onclose=()=>{
+            if(this.closed)return
+            // Sleepy hosts can reject upgrades until the Node process is ready.
+            // Never replay a create/join once it has been sent.
+            if(roomServer&&!this.write){this.retry=setTimeout(connect,3500);return}
+            this.fail(this.connected?'Connection lost. Rejoin with your room code.':offline)
+          }
+          socket.onopen=()=>this.begin(text=>{if(socket.readyState===1)socket.send(text)})
+        }
+        connect()
         return
       }
       const {Peer}=await import('peerjs')
