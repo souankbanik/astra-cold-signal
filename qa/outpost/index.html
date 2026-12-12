@@ -1,0 +1,49 @@
+<!doctype html><html><head><meta charset="UTF-8"><link rel="icon" href="data:,">
+<style>body{margin:0;background:#111}canvas{display:block;width:100%;height:100%}</style></head><body>
+<script type="module">
+import * as T from 'three'
+import { createOutpost } from '../../src/outpost/assemble.js'
+import { loadTerrain, makeGround } from '../../src/world/terrain.js'
+import { createSky, addSun, bakeReflections, snowField } from '../../src/world/sky.js'
+const r = new T.WebGLRenderer({antialias:true, preserveDrawingBuffer:true,powerPreference:'high-performance'})
+document.body.append(r.domElement)
+r.setSize(innerWidth,innerHeight)
+r.toneMapping = T.ACESFilmicToneMapping
+r.toneMappingExposure = 1.02
+r.info.autoReset=false
+const scene=new T.Scene(), cam=new T.PerspectiveCamera(66,innerWidth/innerHeight,.045,350)
+const textures=await loadTerrain()
+const before=performance.now()
+const world=createOutpost(scene)
+console.log('outpost build',Math.round(performance.now()-before)+'ms')
+const sun=addSun(scene,r,2)
+const sky=createSky(scene,textures)
+makeGround(scene,textures)
+await world.ready
+const costs={}, max={}
+world.group.traverse(o=>{
+  if (!o.isMesh) return
+  let n=o.name.split(' / ').at(-1), k=o.geometry.index?.count/3 || o.geometry.attributes.position.count/3
+  costs[n]=(costs[n]||0)+k
+  max[o.name]=k
+})
+console.log('triangles',JSON.stringify(costs),Object.values(costs).reduce((a,b)=>a+b,0))
+console.log('biggest',JSON.stringify(Object.entries(max).sort((a,b)=>b[1]-a[1]).slice(0,10)))
+world.update?.(0, 1)
+bakeReflections(r,scene,new T.Vector3(0,1.95,14),2)
+const snow=snowField(scene,2)
+snow(1,innerHeight)
+window.snap=(x,z,yaw,pitch=0,y=1.65,fov=66,time=1)=>{
+  cam.position.set(x,y,z)
+  cam.rotation.set(pitch,yaw,0,'YXZ')
+  cam.fov=fov
+  cam.updateProjectionMatrix()
+  world.update?.(1/60,time)
+  r.info.reset()
+  r.render(scene,cam)
+  return r.info.render
+}
+window.snap(0,26,0,.08)
+window.ready=true
+</script>
+</body></html>

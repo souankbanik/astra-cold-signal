@@ -1,0 +1,17 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><link rel="icon" href="data:,">
+<style>body{margin:0;background:#112}canvas{width:100vw;height:100vh;display:block}</style></head><body><canvas></canvas>
+<script type="module">
+import {Graphics} from '../src/world/graphics.js'
+import {Simulation} from '../src/game/simulation.js'
+const g=window.g=new Graphics(document.querySelector('canvas'),{quality:2,grain:true,motion:1,fov:66})
+const s=window.sim=new Simulation(await g.init(console.log),{seed:12})
+window.doFrame=(ticks=1,controls={},show=true)=>{
+  for(let i=0;i<ticks;i++)s.tick(controls)
+  g.sync(s,Math.min(.045,ticks/120))
+  s.events.length=0
+  g.draw(show)
+  return [g.renderer.info.render,s.time,s.player.health]
+}
+window.doFrame(133)
+window.loaded=true
+</script></body></html>

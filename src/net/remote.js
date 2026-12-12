@@ -1,0 +1,85 @@
+import {TICK,rulesets} from '../game/rules.js'
+import {makeFighter} from '../game/simulation.js'
+import {updatePlayer} from '../game/player.js'
+import {angle,damp,seededRandom} from '../game/math.js'
+import {present} from '../game/events.js'
+import {encodeControl,unpackFighter} from './protocol.js'
+
+const axes=['x','y','z','move','ads','crouch','slide','sprint','pitch','phase']
+export class RemoteMatch {
+  constructor(world,room,connection){
+    this.world=world;this.roomCode=room.code;this.connection=connection
+    this.mode='tdm';this.online=true;this.size=room.size;this.round=room.round
+    this.goal=room.goal;this.rules=rulesets[room.difficulty]
+    this.players=room.seats.map(seat=>makeFighter(seat,room.size))
+    this.player=this.players[room.me];this.enemies=this.players.filter(e=>e!==this.player)
+    this.score=[0,0];this.status='playing';this.events=[]
+    this.countdown=3;this.remaining=480;this.time=0;this.frame=-1
+    this.pulseTime=-99;this.seq=0;this.pending=[]
+    this.predictor={world,rules:this.rules,random:seededRandom(23),fire(){},emit(){},overload(){}}
+  }
+  apply(frame){
+    if(frame.round!==this.round||frame.tick<=this.frame)return
+    const initial=this.frame===-1
+    this.time=frame.tick*TICK;this.frame=frame.tick
+    this.remaining=frame.remaining;this.countdown=frame.countdown;this.score=frame.score
+    this.ping=this.connection.ping
+    for(const packed of frame.players){
+      const next=unpackFighter(packed)
+      const p=this.players[next.id]
+      const fresh=initial||p.life!==next.life||p.bot!==next.bot
+      if(p===this.player){
+        // Sway is visual and belongs to the local mouse. The wire snapshot
+        // deliberately omits it, so seed prediction with the current values.
+        const sway={swayX:p.swayX,swayY:p.swayY,yawSpeed:p.yawSpeed,pitchSpeed:p.pitchSpeed}
+        Object.assign(next,sway)
+        if(fresh||next.death>=0)this.pending=[]
+        else{
+          // Local look never waits on the network. Reapply unacknowledged
+          // controls to the authoritative position, never to game results.
+          this.pending=this.pending.filter(i=>i.seq>next.ack)
+          if(!this.countdown)for(const sent of this.pending){
+            next.yaw=sent.yaw;next.pitch=sent.pitch
+            updatePlayer(this.predictor,next,sent.input,TICK)
+          }
+          next.yaw=p.yaw;next.pitch=p.pitch
+          if(Math.hypot(p.x-next.x,p.z-next.z)<.29){
+            next.x=p.x*.63+next.x*.37;next.z=p.z*.63+next.z*.37
+          }
+          if(next.shot<.05)next.shot=Math.min(next.shot,p.shot)
+        }
+        Object.assign(p,next,sway)
+        this.stats=p.stats
+      }else{
+        const pose={}
+        if(!fresh){
+          for(const key of axes)pose[key]=p[key]
+          pose.yaw=p.yaw
+        }
+        Object.assign(p,next,pose)
+        p.target=next
+      }
+    }
+    for(const event of frame.events)present(this,event)
+    if(frame.winner!==null&&this.status==='playing')present(this,{type:'finish',winner:frame.winner})
+  }
+  tick(input) {
+    if(this.status!=='playing')return
+    const p=this.player
+    this.time+=TICK
+    for(const remote of this.enemies)if(remote.target){
+      for(const k of axes)remote[k]=damp(remote[k],remote.target[k],31,TICK)
+      remote.yaw+=angle(remote.target.yaw-remote.yaw)*.48
+      remote.shot+=TICK;remote.hitReact+=TICK
+    }
+    if(p.death>=0)return
+    const seq=++this.seq
+    const packet=encodeControl(p,input,seq)
+    packet.round=this.round
+    if(seq%2===0||packet.flags!==this.flags||packet.flags>=16)this.connection.send(packet)
+    this.flags=packet.flags
+    this.pending.push({seq,yaw:p.yaw,pitch:p.pitch,input:{...input}})
+    if(this.pending.length>16)this.pending.shift()
+    if(!this.countdown)updatePlayer(this.predictor,p,input,TICK)
+  }
+}

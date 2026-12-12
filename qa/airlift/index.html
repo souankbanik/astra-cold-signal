@@ -1,0 +1,41 @@
+<!doctype html><html><head><title>Mistral review</title><meta charset="utf-8"><link rel="icon" href="data:,"><style>body{margin:0;background:#112}canvas{display:block;width:100vw;height:100vh}</style></head>
+<body><canvas></canvas><script type=module>
+import * as T from 'three'
+import {Graphics} from '../../src/world/graphics.js'
+import {Simulation} from '../../src/game/simulation.js'
+import {checkClearance} from './clearance.js'
+const g=window.g=new Graphics(document.querySelector('canvas'),{quality:2,grain:true,motion:1,fov:66})
+const sim=window.sim=new Simulation(await g.init(),{seed:321})
+const flight=window.f=g.airlift
+await flight.ready
+window.clearance=()=>checkClearance(g.world.group,flight)
+sim.player.equip=1
+sim.enemies.length=0
+let tris=0,draws=0
+flight.root.traverse(mesh=>{
+  if(!mesh.isMesh)return
+  tris+=((mesh.geometry.index?.count??mesh.geometry.attributes.position.count)/3)*(mesh.isInstancedMesh?mesh.count:1)
+  draws++
+})
+console.log('total aircraft budget',tris,'triangles in',draws,'mesh batches')
+window.draw=({t,cam,look,phase=0,play=false})=>{
+  sim.stage=t<20?0:2
+  sim.stageTime=sim.stage===2?t-20:t
+  sim.time=t
+  sim.progress=phase
+  sim.inside=phase>0
+  g.sync(sim,.016)
+  sim.events.length=0
+  if(!flight.root.visible)throw Error('Aircraft missing from game scene')
+  if(cam){
+    g.camera.position.set(...cam)
+    g.camera.lookAt(look?new T.Vector3(...look):flight.root.position)
+    g.camera.updateMatrixWorld()
+    g.fx.glare=0
+  }
+  g.draw(play||!cam)
+  return [flight.root.position.toArray().map(k=>k.toFixed(2)),g.renderer.info.render.calls]
+}
+window.draw({t:.66})
+window.ready=true
+</script></body></html>

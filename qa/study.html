@@ -1,0 +1,35 @@
+<!doctype html><html><head><meta charset="UTF-8">
+<style>body{margin:0;background:#111}canvas{display:block;width:100%;height:100%}</style></head><body>
+<script type="module">
+import * as T from "three"
+import { createOutpost } from "../src/outpost/index.js"
+import { loadTerrain, makeGround } from "../src/world/terrain.js"
+import { createSky, addSun, bakeReflections, snowField } from "../src/world/sky.js"
+const q=2
+const r = new T.WebGLRenderer({antialias:true, preserveDrawingBuffer:true,powerPreference:'high-performance'})
+document.body.append(r.domElement)
+r.setSize(innerWidth,innerHeight)
+r.toneMapping = T.ACESFilmicToneMapping
+r.toneMappingExposure = 1.02
+r.info.autoReset=false
+const scene=new T.Scene(), cam=new T.PerspectiveCamera(66,innerWidth/innerHeight,.045,350)
+const textures=await loadTerrain()
+const world=createOutpost(scene)
+const sun=addSun(scene,r,q)
+const sky=createSky(scene,textures)
+makeGround(scene,textures)
+await world.ready
+bakeReflections(r,scene,new T.Vector3(0,1.95,14),q)
+const snow=snowField(scene,q)
+snow(1,innerHeight)
+window.snap=(x,z,yaw,pitch=0,y=1.65)=>{
+  cam.position.set(x,y,z)
+  cam.rotation.set(pitch,yaw,0,'YXZ')
+  r.info.reset()
+  r.render(scene,cam)
+  return r.info.render
+}
+window.snap(0,26,0,.08)
+window.ready=true
+</script>
+</body></html>

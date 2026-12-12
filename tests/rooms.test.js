@@ -1,0 +1,169 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {RoomHub} from '../src/net/rooms.js'
+import {decodeControl,encodeControl,packFighter,unpackFighter} from '../src/net/protocol.js'
+import {Simulation} from '../src/game/simulation.js'
+import {seatsFor,TIME_LIMIT,TICK,COUNTDOWN} from '../src/game/rules.js'
+import {createLayout} from '../src/outpost/layout.js'
+import {RemoteMatch} from '../src/net/remote.js'
+import {eye} from '../src/game/player.js'
+
+const map=createLayout()
+function create(size) {
+ const hub=new RoomHub()
+ const join=(name,request)=>{
+   const messages=[]
+   const c=hub.connect(raw=>messages.push(JSON.parse(raw)))
+   c.receive({...request,protocol:1,name})
+   c.last=type=>messages.filter(m=>m.type===type).at(-1)
+   return c
+ }
+ const host=join('Host',{type:'create',size})
+ const room=host.room
+ const add=()=>join('Guest',{type:'join',code:room.code.toLowerCase()})
+ const play=()=>{
+   room.host.receive({type:'start'})
+   for(const c of room.clients)c.receive({type:'loaded',round:room.round})
+   assert.equal(room.phase,'active')
+   return room.match
+ }
+ return {hub,host,room,add,play}
+}
+for(const size of [1,2])test(size+'v'+size+' fills both sides, accepts late players and restores bots',()=>{
+ const {host,room,add,play,hub}=create(size)
+ assert.equal(host.last('room').canStart,true)
+ assert.equal(room.seats.filter(s=>s.bot).length,2*size-1)
+ host.receive({type:'options',difficulty:2})
+ const sim=play()
+ assert.equal(sim.difficulty,2)
+ assert.equal(sim.players.filter(p=>p.bot).length,2*size-1)
+ for(const p of sim.players)assert.equal(p.team,+(p.id>=size))
+ for(let i=0;i<300;i++)hub.advance(TICK)
+ const guest=add()
+ assert.equal(guest.id,size)
+ assert.ok(sim.players[guest.id].bot)
+ guest.receive({type:'loaded',round:room.round})
+ assert.equal(sim.players[size].team,1)
+ assert.equal(sim.players[size].bot,false)
+ while(room.clients.length<2*size)add().receive({type:'loaded',round:room.round})
+ assert.ok(sim.players.every(p=>!p.bot))
+ assert.match(add().last('error').message,/full/)
+ guest.disconnect()
+ assert.equal(room.phase,'active')
+ assert.equal(room.match,sim)
+ assert.ok(sim.players[size].bot)
+ assert.equal(sim.players[size].team,1)
+ const next=add()
+ next.receive({type:'loaded',round:room.round})
+ host.disconnect()
+ assert.ok(sim.players[0].bot)
+ assert.equal(room.phase,'active')
+ assert.notEqual(room.host,host)
+})
+test('2v2 can start with teammates on one side and a guest leaving during loading',()=>{
+ const {host,room,add}=create(2)
+ const guest=add()
+ guest.receive({type:'team',team:0})
+ assert.deepEqual(room.seats.map(s=>s.bot),[false,false,true,true])
+ host.receive({type:'start'})
+ host.receive({type:'loaded',round:room.round})
+ guest.disconnect()
+ assert.equal(room.phase,'active')
+ assert.deepEqual(room.match.players.map(p=>p.bot),[false,true,true,true])
+})
+test('4v4 bot count, side selection, late joins, capacity, leaves, and host transfer',()=>{
+ const {host,room,hub,add,play}=create(4)
+ assert.equal(room.seats.filter(s=>s.bot).length,7)
+ const friend=add()
+ friend.receive({type:'team',team:0})
+ assert.equal(friend.id,1)
+ const sim=play()
+ assert.equal(sim.players.filter(p=>p.bot).length,6)
+ const guests=[]
+ for(let i=0;i<6;i++){
+   const g=add();guests.push(g)
+   assert.ok(sim.players[g.id].bot)
+   g.receive({type:'loaded',round:room.round})
+   assert.equal(sim.players[g.id].bot,false)
+ }
+ assert.equal(sim.players.filter(p=>p.bot).length,0)
+ assert.match(add().last('error').message,/full/)
+ host.disconnect()
+ assert.equal(room.host,friend)
+ assert.ok(sim.players[0].bot)
+ assert.equal(sim.players.length,8)
+ guests.forEach(c=>c.disconnect())
+ assert.equal(sim.players.filter(p=>p.bot).length,7)
+ friend.disconnect()
+ assert.equal(hub.rooms.size,0)
+})
+test('active room input drives real damage, remote score, respawn, final point and rematch',()=>{
+ const {hub,host,room,add,play}=create(1)
+ const other=add()
+ const sim=play()
+ const client=new RemoteMatch(map,other.last('room'),{ping:10,send(){}})
+ client.apply(other.last('frame'))
+ for(let i=0;i<180;i++)hub.advance(TICK)
+ client.apply(other.last('frame'))
+ client.tick({forward:1})
+ hub.advance(TICK*3)
+ client.apply(other.last('frame'))
+ for(const key of ['x','y','z','yaw','pitch','swayX','swayY','jump','move'])assert.ok(Number.isFinite(client.player[key]),key)
+ Object.assign(sim.players[0],{x:0,z:24,yaw:0,pitch:-.06})
+ Object.assign(sim.players[1],{x:0,z:19})
+ // Fill the position history before testing a stationary exchange.
+ for(let i=0;i<12;i++)hub.advance(TICK)
+ host.receive({...encodeControl(sim.players[0],{fire:true,pressed:true},1),round:1})
+ for(let i=0;i<15;i++)hub.advance(TICK)
+ host.receive({...encodeControl(sim.players[0],{fire:true},2),round:1})
+ for(let i=0;i<9;i++)hub.advance(TICK)
+ client.apply(other.last('frame'))
+ assert.deepEqual(sim.score,[1,0])
+ assert.equal(client.player.stats.deaths,1)
+ assert.equal(client.enemies[0].stats.kills,1)
+ assert.ok(client.player.death>=0)
+ for(let i=0;i<185;i++)hub.advance(TICK)
+ assert.equal(sim.players[1].life,2)
+ assert.equal(sim.players[1].health,100)
+ assert.ok(sim.players[1].shield>0)
+ sim.score[0]=sim.goal-1
+ sim.eliminate(sim.players[0],sim.players[1],false)
+ hub.advance(TICK)
+ client.apply(other.last('frame'))
+ assert.equal(client.status,'lost')
+ assert.deepEqual(client.score,[10,0])
+ assert.equal(room.phase,'results')
+ other.receive({type:'return'})
+ assert.equal(room.phase,'results')
+ host.receive({type:'return'})
+ const next=play()
+ assert.deepEqual(next.score,[0,0])
+ assert.equal(room.round,2)
+})
+test('neutral physics, team damage, timer and packed state',()=>{
+ const sim=new Simulation(map,{seed:27})
+ const a=sim.players[0],b=sim.players[1]
+ Object.assign(b,{x:a.x,z:a.z-2})
+ sim.fire(a,eye(a),{x:0,y:0,z:-1})
+ assert.equal(b.health,100)
+ sim.overload(a)
+ assert.equal(b.stun,0)
+ const data=unpackFighter(JSON.parse(JSON.stringify(packFighter(a))))
+ assert.equal(data.id,a.id)
+ for(const key of Object.keys(data))assert.notEqual(data[key],null,key)
+ assert.equal(decodeControl({life:1,seq:1,flags:0,x:Infinity,yaw:1,forward:0,pitch:0}),null)
+ sim.frame=(TIME_LIMIT+COUNTDOWN)/TICK-1
+ sim.tick()
+ assert.equal(sim.status,'draw')
+})
+test('bot-only 4v4 ends and team totals equal opposing deaths',()=>{
+ const sim=new Simulation(map,{seed:6,goal:10})
+ sim.player.bot=true
+ for(let n=0;n<30000&&sim.status==='playing';n++){
+  sim.tick();sim.events.length=0
+ }
+ assert.equal(Math.max(...sim.score),10)
+ for(const team of [0,1]) {
+   assert.equal(sim.score[team],sim.players.filter(p=>p.team!==team).reduce((s,p)=>s+p.stats.deaths,0))
+ }
+})

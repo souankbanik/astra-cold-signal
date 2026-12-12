@@ -1,0 +1,5 @@
+.cache/
+__pycache__/
+*.local.png
+*.tmp
+*.snap.json

@@ -1,0 +1,39 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Maintenance props</title><link rel="icon" href="data:,">
+<style>body{margin:0;background:black}canvas{display:block}</style></head><body>
+<script type="module">
+import * as T from 'three'
+import {createOutpost} from '../../src/outpost/index.js'
+import {loadTerrain, makeGround} from '../../src/world/terrain.js'
+import {createSky,addSun,bakeReflections} from '../../src/world/sky.js'
+import {createReactive} from '../../src/reactive/index.js'
+const r=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true})
+document.body.append(r.domElement)
+r.setSize(innerWidth,innerHeight)
+r.toneMapping=T.ACESFilmicToneMapping;r.toneMappingExposure=1.02
+r.info.autoReset=false
+const scene=new T.Scene(),cam=new T.PerspectiveCamera(66,innerWidth/innerHeight,.04,355)
+const map=createOutpost(scene)
+const terrain=await loadTerrain()
+createSky(scene,terrain)
+makeGround(scene,terrain)
+addSun(scene,r,2)
+await map.ready
+bakeReflections(r,scene,new T.Vector3(0,1.95,14),2)
+const site=createReactive(scene,map)
+const sim={time:0,player:{x:0,y:0,z:26,vx:0,vz:0}}
+const advance=t=>{for(let i=0;i<Math.round(t*60);i++){sim.time+=1/60;site.update(1/60,sim)}}
+advance(.93)
+window.snap=(pos,target,fov=66,action='')=>{
+ if(action==='wake'){site.event({type:'pulse',point:new T.Vector3(-6.79,1.5,19.58)});advance(.26)}
+ if(action==='rest')advance(4)
+ if(action==='gust'){site.event({type:'pulse',point:new T.Vector3(6.5,1.42,15.5)});advance(.12)}
+ cam.position.set(...pos);cam.lookAt(...target);cam.fov=fov;cam.updateProjectionMatrix()
+ const group=scene.getObjectByName('Kestrel / maintenance crew')
+ const info=[]
+ for(const value of [false,true]){
+    group.visible=value;r.info.reset();r.render(scene,cam);info.push({...r.info.render})
+ }
+ return {addedTriangles:info[1].triangles-info[0].triangles,addedCalls:info[1].calls-info[0].calls}
+}
+window.ready=true
+</script></body></html>

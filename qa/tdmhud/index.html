@@ -1,0 +1,88 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kestrel Ridge HUD study</title><link rel="icon" href="data:,">
+<style>body{margin:0}#game{background:#7197be url(/qa/review/main-intro.jpg) center center / cover no-repeat} #touch.hide>*:not(.t-pause){visibility:hidden}</style>
+</head><body><main id="game">
+<canvas id="hud"></canvas>
+<section id="touch"><div class="stick"><i></i></div>
+<button class="t-pause">Ⅱ</button><button class="t-fire">Fire</button>
+<button class="t-jump">Jump</button><button class="t-ads">Aim</button>
+<button class="t-reload">Cell</button><button class="t-pulse">Pulse</button>
+<button class="t-crouch">Slide</button></section>
+</main>
+<script type="module">
+import '../../src/interface/style.css'
+import '../../src/interface/touch.css'
+import {Hud} from '../../src/interface/hud.js'
+import {Simulation} from '../../src/game/simulation.js'
+import {createLayout} from '../../src/outpost/layout.js'
+import {PerspectiveCamera} from 'three'
+const c=new PerspectiveCamera(66,16/9,.044,350)
+const settings={motion:.82,subtitles:true,showFps:false}
+const input={scoreboard:false,touchMode:false,padPrevious:[]}
+const hud=new Hud(document.querySelector('#hud'),settings,input)
+const world=createLayout()
+const touches=document.querySelector('#touch')
+const names=['ShadowWalker28','Lynx','Northwind','Liu','Cipher','Korra','Valkyrie','Frostbite42108']
+const points=[
+ [0,26],[-7,15.5],[-1,10],[9,14],[5,0],[-8,18],[-5,6],[14.5,0]
+]
+const samples=[[10,2,0],[4,4,0],[8,4,3],[2,9,3],[4,4,2],[2,10,2],[6,3,1],[7,7,1]]
+const sample=(kind,touch,size=4,loc=0)=>{
+  hud.reset()
+  hud.resize()
+  c.aspect=innerWidth/innerHeight
+  c.position.set(0,1.635,26)
+  c.rotation.set(.042,0,0,'YXZ')
+  c.updateProjectionMatrix();c.updateMatrixWorld()
+  const humans=names.slice(0,2*size).map((name,id)=>({id,name})).filter(p=>size!==4||![1,4,5].includes(p.id))
+  const s=new Simulation(world,{size,humans,localId:loc,online:true,code:'AF734J'})
+  const player=s.player
+  for(const p of s.players){
+    const [x,z]=points[p.id]
+    const [kills,deaths,assists]=samples[p.id]
+    Object.assign(p,{x,z,shot:p.team===0?99:p.id===5?.33:.88,equip:1})
+    Object.assign(p.stats,{kills,deaths,assists,score:kills*100+assists*50})
+  }
+  player.equip=1
+  if(loc)Object.assign(player,{x:0,z:26,yaw:0})
+  Object.assign(s,{score:size===4?[24,19]:[6,3],time:131,remaining:349,ping:39,countdown:0})
+  input.touchMode=touch
+  input.scoreboard=kind==='board'
+  touches.hidden=!touch||input.scoreboard||kind==='end'
+  const kill=(i,j,age,combo=1)=>{
+    const actor=s.players[i],target=s.players[j]
+    hud.event({type:'kill',killer:actor.id,victim:target.id,killerName:actor.name,victimName:target.name,killerTeam:actor.team,victimTeam:target.team,critical:combo>1,combo},s.time-age)
+  }
+  hud.render(s,c,1/60)
+  if(kind==='countdown'){Object.assign(s,{score:[0,0],countdown:2.64,time:.36,remaining:480})}
+  if(kind==='death'){
+    Object.assign(player,{death:1.2,respawn:1.8,attacker:'Frostbite42108'})
+    kill(size,0,1.2)
+  }
+  if(kind==='end'){s.status='won';s.endTime=.8;s.score=[s.goal,17];s.announce('victory')}
+  if(kind==='fight'){
+    if(size===4){
+      kill(1,6,4.17)
+      kill(7,2,3.82)
+    }
+    kill(0,size,1.8);kill(0,size*2-1,.36,2)
+    hud.event({type:'award',value:100,label:'Elimination'},s.time-.81)
+    hud.event({type:'award',value:150,label:'Sensor break'},s.time-.36)
+    Object.assign(player,{pulse:4.75,health:21,ammo:4,hurt:.43,impactDir:-1.33,hit:.11,frag:true,stun:.68})
+    settings.showFps=true;hud.fps=56
+    s.radio={text:'We have the lead.',time:s.time-.6,duration:2.8}
+  }else settings.showFps=false
+  if(kind==='clear'){
+    kill(size,0,3.2)
+    player.shield=1.45
+    hud.event({type:'pulse',count:2},s.time-.33)
+  }
+  hud.render(s,c,1/60)
+  return hud.mapBounds
+}
+await Promise.all([document.fonts.load('600 16px "Barlow Condensed"'),document.fonts.load('700 16px "Barlow Condensed"'),
+document.fonts.load('800 16px "Barlow Condensed"'),document.fonts.load('500 15px "Barlow"'),document.fonts.load('500 12px "IBM Plex Mono"')])
+window.sample=sample
+sample('fight',false)
+</script></body></html>

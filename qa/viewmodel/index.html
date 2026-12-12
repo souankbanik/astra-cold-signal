@@ -1,0 +1,57 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>ARC-7 inspection</title>
+<style>body{margin:0;overflow:hidden;background:#4d5963}canvas{display:block}</style></head>
+<body>
+<script type="module">
+import * as T from 'three'
+import { createViewmodel } from '/src/viewmodel/index.js'
+import { createSky, bakeReflections } from '/src/world/sky.js'
+const params = new URLSearchParams(location.search)
+const renderer = new T.WebGLRenderer({antialias:!params.has('noaa'),preserveDrawingBuffer:true})
+document.body.appendChild(renderer.domElement)
+renderer.setSize(innerWidth,innerHeight)
+renderer.toneMapping=T.ACESFilmicToneMapping
+renderer.toneMappingExposure=1.02
+renderer.outputColorSpace=T.SRGBColorSpace
+const model=createViewmodel()
+model.resize(innerWidth/innerHeight)
+const world=new T.Scene()
+const loader=new T.TextureLoader()
+const [north,south]=await Promise.all(['/terrain/north.webp','/terrain/south.webp'].map(async url=>{
+  const tex=await loader.loadAsync(url)
+  tex.colorSpace=T.SRGBColorSpace
+  return tex
+}))
+createSky(world,{north,south})
+const ground = new T.Mesh(new T.PlaneGeometry(170,170),new T.MeshBasicMaterial({color:0x93a7b7}))
+ground.rotation.x=-Math.PI*.5
+ground.position.y=-2
+world.add(ground)
+const camera=new T.PerspectiveCamera(66,innerWidth/innerHeight,.1,360)
+const env=bakeReflections(renderer,world,new T.Vector3(),0)
+model.scene.environment=env.texture
+renderer.autoClear=false
+await model.ready
+function paint(state={}) {
+  model.update(1/60,state)
+  const obj=model.scene.getObjectByName('ARC / motion')
+  if(state.pos)obj.position.fromArray(state.pos)
+  if(state.rot)obj.rotation.set(...state.rot,'YXZ')
+  if(state.fov){model.camera.fov=state.fov;model.camera.updateProjectionMatrix()}
+  camera.rotation.set(state.pitch??0,state.yaw??0,0,'YXZ')
+  ground.visible=!state.clear
+  renderer.clear()
+  renderer.render(world,camera)
+  renderer.clearDepth()
+  renderer.render(model.scene,model.camera)
+  const tip=model.muzzle.getWorldPosition(new T.Vector3()).project(model.camera).toArray()
+  return {calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,tip}
+}
+window.model=model
+window.paint=paint
+paint()
+window.done=true
+</script>
+</body>
+</html>

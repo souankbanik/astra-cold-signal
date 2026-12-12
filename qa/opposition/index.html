@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KORVA • Sentinel turntable</title>
+<style>
+* { box-sizing: border-box; }
+body { margin:0; background:#243443; font:12px system-ui; color:white; }
+canvas { display:block; }
+#bar { position:fixed;top:1em;left:1em;padding:1em;background:#08151fd8;display:flex;gap:1.1em;align-items:center }
+button,select,input { font:inherit; }
+</style>
+<div id="bar">
+  <strong>KORVA</strong>
+  <select id="mode"><option>pair</option><option>detail</option><option>single</option><option>range</option><option>fallen</option></select>
+  <select id="pose"><option>alert</option><option>idle</option><option>run</option><option>strafe</option><option>impact</option><option>collapse</option></select>
+  <label><input type="checkbox" id="elite"> H-09</label>
+  <button id="play">Play</button>
+  <input type="range" id="time" min="0" max="2" value="0" step=".01">
+  <span id="stats"></span>
+</div>
+<script type="module" src="./preview.js"></script>
+</html>

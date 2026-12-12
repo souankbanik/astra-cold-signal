@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="/astra.webmanifest">
+  <meta name="theme-color" content="#08161c">
+  <meta name="description" content="Team Deathmatch at Kestrel Ridge. Take on the bots or start a private match with friends.">
+  <link rel="icon" href="/art/mark.svg" type="image/svg+xml">
+  <link rel="preload" href="/art/cold-signal.webp" as="image" fetchpriority="high">
+  <title>ASTRA — Cold Signal</title>
+  <style>html,body{background:#08151c;color:#eef2f3;margin:0} [hidden]{display:none!important}</style>
+</head>
+<body data-state="menu">
+  <svg aria-hidden="true" width="0" height="0" style="position:absolute"><defs>
+    <symbol id="logo" viewBox="0 0 108 72"><path fill="currentColor" stroke="none" d="M0 72L48 0H60L108 72H91L54 16L17 72Z M25 72L54 29L83 72H66L54 54L42 72Z M48 72L54 63L60 72Z"/></symbol>
+    <symbol id="expand" viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></symbol>
+    <symbol id="shrink" viewBox="0 0 24 24"><path d="M9 3v6H3m18 0h-6V3M3 15h6v6m6 0v-6h6"/></symbol>
+    <symbol id="spk" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 8a6 6 0 0 1 0 8m2.8-11a10 10 0 0 1 0 14"/></symbol>
+    <symbol id="quiet" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 9l6 6m0-6-6 6"/></symbol>
+    <symbol id="next" viewBox="0 0 24 24"><path d="M8 5l7 7-7 7"/></symbol>
+    <symbol id="back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+    <symbol id="enter" viewBox="0 0 24 24"><path d="M21 5v10H4m5-5-5 5 5 5"/></symbol>
+    <symbol id="exit" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></symbol>
+    <symbol id="gear" viewBox="0 0 24 24"><path d="M10 2h4l.65 2.5 2.8 1.6L20 5.5l2 3.6-1.88 1.82v2.23L22 15l-2 3.5-2.7-.56-2.72 1.56L14 22h-4l-.7-2.5-2.72-1.56L4 18.5 2 15l1.85-1.85v-2.23L2 9.1l2-3.6 2.55.6 2.8-1.6Z"/><circle cx="12" cy="12" r="3.4"/></symbol>
+    <symbol id="keys" viewBox="0 0 24 24"><rect x="1.5" y="5" width="21" height="14" rx="1.5"/><path d="M4 9h2m2 0h2m2 0h2m2 0h3M4 12h3m2 0h2m2 0h2m2 0h3M7 15h10"/></symbol>
+    <symbol id="record" viewBox="0 0 24 24"><path d="M4 20V10h4v10m2 0V4h4v16m2 0v-6h4v6M2 20h20"/></symbol>
+    <symbol id="pin" viewBox="0 0 24 24"><path d="M20 10c0 5.25-8 12-8 12S4 15.25 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.7"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M5 2h3l9 10L8 22H5l9-10zm-5 0h3l9 10-9 10H0l9-10Z"/></symbol>
+    <symbol id="mission" viewBox="0 0 24 24"><path d="M12 2 22 12 12 22 2 12z"/><path d="m8 13 4-5 4 5m-8 3 4-5 4 5"/></symbol>
+    <symbol id="level" viewBox="0 0 24 24"><path d="m3 6 9 5 9-5M3 11l9 5 9-5M3 16l9 5 9-5"/></symbol>
+  </defs></svg>
+  <main id="game">
+    <canvas id="viewport" aria-label="Three-dimensional match view" tabindex="-1"></canvas>
+    <canvas id="hud" aria-hidden="true"></canvas>
+    <div id="touch" hidden></div>
+    <section class="front" id="home" aria-label="Main menu">
+      <div id="plate"></div><div class="title-shadow"></div>
+      <canvas id="flurry" aria-hidden="true"></canvas>
+      <div class="corners">
+        <div class="brand"><svg><use href="#logo"/></svg><span>Kestrel <b>Division</b></span></div>
+        <div class="system">
+          <button class="icon" id="mute" aria-label="Mute sound" title="Mute sound"><svg><use href="#spk"/></svg></button>
+          <button class="icon" id="fullscreen" aria-label="Full screen" title="Full screen"><svg><use href="#expand"/></svg></button>
+        </div>
+      </div>
+      <div class="splash">
+        <h1 aria-label="Astra — Cold Signal">
+          <svg class="wordmark" viewBox="0 0 545 116" fill="currentColor" aria-hidden="true">
+            <defs>
+              <pattern id="abrasion" width="212" height="110" patternUnits="userSpaceOnUse">
+                <image id="grit" width="212" height="110"/>
+              </pattern>
+              <mask id="texture"><rect width="545" height="116" fill="#fff"/><rect width="545" height="116" fill="url(#abrasion)"/></mask>
+            </defs>
+            <g mask="url(#texture)">
+              <path d="M0 115 43 1h32l43 114H85L58 34l-13 40h21l8 23H37l-6 18Z"/>
+              <path d="M119 115V90h60l4-4v-9l-4-4-48-14-13-13V16l15-15h78v25h-58l-4 4v8l4 4 49 14 13 13v31l-15 15Z"/>
+              <path d="M223 1H325v27h-35v87h-32V28h-35Z"/>
+              <path d="M334 1h82l16 16v42l-15 14h-6l25 42h-35l-26-48V53h22l4-4V31l-4-4h-32v88h-31Z"/>
+              <path d="M433 115 476 1h32l37 114h-31l-23-81-14 40h20l7 23h-35l-6 18Z"/>
+            </g>
+          </svg>
+          <span class="sub">Cold Signal</span>
+        </h1>
+        <div class="actions">
+          <div class="tdm-heading">Team Deathmatch</div>
+          <div class="solo-line"><button id="deploy" class="primary"><svg><use href="#play"/></svg><span>Solo <small>4v4 AI</small></span></button>
+          <button id="difficulty" class="cycle" aria-label="Bot difficulty"><span id="level-label">Operator</span><svg class="nav-cue"><use href="#next"/></svg></button></div>
+          <button id="multi" class="multi"><svg><use href="#mission"/></svg> Multiplayer <small>Private rooms</small><svg><use href="#next"/></svg></button>
+          <div class="aux">
+            <button data-dialog="controls"><svg><use href="#keys"/></svg><span>Controls</span></button>
+            <button data-dialog="settings"><svg><use href="#gear"/></svg><span>Settings</span></button>
+            <button data-dialog="records"><svg><use href="#record"/></svg><span>Records</span></button>
+          </div>
+        </div>
+      </div>
+      <section class="net" id="online" hidden aria-label="Multiplayer">
+        <div class="net-top"><button id="back-net"><svg><use href="#back"/></svg>Back</button><span>TEAM DEATHMATCH</span></div>
+        <div id="setup">
+          <h2>Multiplayer</h2>
+          <label class="handle">Callsign<input id="callsign" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Rook"></label>
+          <div id="formats" class="choices" aria-label="Team size">
+            <button data-size="1">1v1</button><button data-size="2">2v2</button><button data-size="4" aria-pressed="true">4v4</button>
+          </div>
+          <p id="format-info"></p>
+          <div class="net-options">
+          <label>Score limit<select id="goal"><option>10</option><option>20</option><option>30</option><option selected>40</option><option>50</option></select></label>
+          <label id="net-bots">Bots<select id="bot-level"><option>Recruit</option><option selected>Operator</option><option>Veteran</option></select></label>
+          <label id="transport">Connection<select id="network"><option value="server">Server</option><option value="direct">Direct</option></select></label>
+          </div>
+          <p id="net-tip"></p>
+          <button id="host-room" class="primary"><svg><use href="#play"/></svg>Create room</button>
+          <div class="join-line"><input id="join-code" maxlength="7" placeholder="ROOM CODE" aria-label="Room code" spellcheck="false" autocomplete="off"><button id="join-room">Join room <svg><use href="#next"/></svg></button></div>
+        </div>
+        <div id="room" hidden>
+          <div class="room-head"><h2 id="room-size">4v4</h2><button id="copy-code" title="Copy room code"><span>Room code</span><b id="code"></b><span id="copy-label">Copy</span></button></div>
+          <div class="net-info" id="lobby-info"></div>
+          <div id="lineup"></div>
+          <div class="room-tools"><button id="switch-side">Switch team</button><button id="copy-link">Copy invite link</button></div>
+          <p id="waiting"></p>
+          <button id="launch" class="primary"><svg><use href="#play"/></svg><span>Start match</span></button>
+        </div>
+        <p id="net-status" role="status"></p>
+      </section>
+      <div class="home-foot">
+        <div id="location"><svg><use href="#pin"/></svg><div>Kestrel Ridge<span>Research Station 07</span></div></div>
+        <div class="site"><div class="ticks"></div><span>4,860 M &nbsp; / &nbsp; −21°C</span></div>
+      </div>
+    </section>
+    <div class="backdrop" id="cover" hidden></div>
+    <section id="pause" class="panel" hidden>
+      <div class="eyebrow">Cold Signal</div><h2 id="pause-title">Paused</h2>
+      <p class="brief" id="task"></p>
+      <button id="resume" class="primary"><svg><use href="#play"/></svg>Resume <kbd>Enter</kbd></button>
+      <div class="stack">
+        <button data-dialog="settings">Settings</button><button data-dialog="controls">Controls</button>
+        <button id="restart">Restart</button><button id="leave">Main menu</button>
+      </div>
+    </section>
+    <section id="summary" class="panel" hidden>
+      <div class="eyebrow" id="debrief"></div>
+      <h2 id="result"></h2>
+      <div id="breakdown"></div>
+      <button id="retry" class="primary"><svg><use href="#play"/></svg><span>Play again</span><kbd>Enter</kbd></button>
+      <div class="stack"><button id="return">Main menu</button></div>
+    </section>
+    <section id="loading" aria-live="polite" hidden>
+      <div class="loader-title"><svg><use href="#logo"/></svg><span id="loading-text">Connecting</span></div>
+      <div id="loading-line"><b></b></div>
+      <p id="loading-tip"></p>
+      <button id="loading-cancel">Cancel</button>
+    </section>
+    <dialog id="drawer">
+      <header><div class="eyebrow">Kestrel Division</div>
+        <button class="icon" aria-label="Close" id="close"><svg><use href="#exit"/></svg></button></header>
+      <h2 id="page-title"></h2>
+      <section id="dialog-content"></section>
+      <button class="back" id="go-back"><svg><use href="#back"/></svg> Back <kbd>Esc</kbd></button>
+    </dialog>
+    <section id="error" class="panel" role="alert" hidden><div class="eyebrow">Signal lost</div><h2>Offline</h2><p class="brief"></p><button id="reconnect" class="primary">Try again</button></section>
+  </main>
+  <noscript>This game requires JavaScript and WebGL 2.</noscript>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

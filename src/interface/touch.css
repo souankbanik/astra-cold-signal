@@ -1,0 +1,18 @@
+#touch{--btn:clamp(44px,12vmin,74px);z-index:2}
+#touch button{position:absolute;width:var(--btn);height:var(--btn);border:1px solid #fffc;border-radius:50%;font:600 calc(var(--btn)*.26) var(--heading);letter-spacing:.02em;text-shadow:1px 1px 3px #000;color:#fff;background:#06101765;box-shadow:0 0 4px #050b0d38}
+#touch button.held{background:#f15326bb}
+#touch .t-pause{width:40px;height:40px;top:3vh;right:3.5vw;line-height:1;font-size:16px}
+#touch .t-fire{width:calc(1.46 * var(--btn));height:calc(1.46 * var(--btn));right:7vw;bottom:22vh;background:#9b421993;border-width:2px;font-size:calc(.34 * var(--btn))}
+.t-ads{right:calc(7vw + var(--btn)*1.83);bottom:22vh}
+.t-jump{right:3vw;bottom:calc(23vh + var(--btn)*1.8)}
+.t-crouch{right:calc(3vw + var(--btn)*1.24);bottom:calc(25vh + var(--btn)*1.8)}
+.t-pulse{left:4vw;bottom:44vh}
+.t-reload{right:calc(7vw + var(--btn)*3.12);bottom:19vh}
+.stick{position:absolute;left:16%;top:73%;width:calc(1.95 * var(--btn));height:calc(1.95 * var(--btn));background:#0c172c55;border:1px solid #fff8;border-radius:100%;display:grid;place-items:center;transform:translate(-50%,-50%);opacity:.66;pointer-events:none}
+.stick i{width:46%;height:46%;border-radius:100%;border:2px solid #fff9;background:#f9fffe42}
+.stick.active{opacity:1}
+@media(max-aspect-ratio:4/5){
+  .t-reload{right:calc(7vw + var(--btn)*2.35);bottom:14vh}
+  .t-pulse{bottom:32vh}
+  #touch .t-fire,.t-ads{bottom:21vh}
+}
