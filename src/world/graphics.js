@@ -9,6 +9,7 @@ import {makeGround,loadTerrain} from './terrain.js'
 import {addSun,createSky,bakeReflections,snowField,sunDirection} from './sky.js'
 import {Effects} from './effects.js'
 import {Grade} from './post.js'
+import {initialLevel,pixelBudget,adjustQuality} from './quality.js'
 import {clamp,damp,mix} from '../game/math.js'
 import {eye} from '../game/player.js'
 import {sight} from '../game/collision.js'
@@ -35,12 +36,13 @@ export class Graphics {
     renderer.toneMappingExposure=1.02
     renderer.info.autoReset=false
     this.gpu=rendererId(renderer)
-    this.slow=/HD Graphics|UHD Graphics|swiftshader|llvmpipe|Mali|Adreno/i.test(this.gpu)
+    this.slow=/(?:U?HD) Graphics|swiftshader|llvmpipe|Mali|Adreno|PowerVR/i.test(this.gpu)
+      ||matchMedia('(pointer: coarse)').matches
     this.scene=new T.Scene()
     this.camera=new T.PerspectiveCamera(66,16/9,.044,350)
     this.camera.rotation.order='YXZ'
     this.fx={time:0,grain:1,sun:new T.Vector2(),glare:0,damage:0,stress:0,pulse:0}
-    this.level=this.settings.quality<0?(this.slow?1:2):this.settings.quality
+    this.level=initialLevel(this.settings.quality,this.slow)
     this.quality=this.settings.quality
     this.scale=1
     this.units=new Map()
@@ -114,7 +116,8 @@ export class Graphics {
   configure(){
     if(this.quality===this.settings.quality)return
     this.quality=this.settings.quality
-    const target=this.quality<0?(this.slow?1:2):this.quality
+    const target=initialLevel(this.quality,this.slow)
+    this.elapsed=0;this.frame=0
     this.scale=1
     this.setLevel(target)
   }
@@ -137,7 +140,7 @@ export class Graphics {
     if(!this.grade)return
     const width=Math.max(1,window.innerWidth),height=Math.max(1,window.innerHeight)
     const ratio=width/height
-    const pixels=[795000,1450000,2370000,3690000][this.level]
+    const pixels=pixelBudget(this.level,this.slow,this.quality<0)
     const scale=Math.min(Math.max(1,devicePixelRatio),Math.sqrt(pixels/(width*height)))*this.scale
     const w=Math.max(2,2*Math.round(width*scale*.5)),h=Math.max(2,2*Math.round(height*scale*.5))
     this.renderer.setSize(w,h,false)
@@ -148,21 +151,17 @@ export class Graphics {
   }
   adaptive(dt){
     if(this.settings.quality>=0)return
-    if(dt>.18||dt<=0)return
-    this.elapsed+=dt
+    if(dt<=0||document.hidden)return
+    this.elapsed+=Math.min(dt,.12)
     this.frame++
-    if(this.elapsed<2.35)return
+    if(this.elapsed<1.15)return
     const rate=this.frame/this.elapsed
+    if(rate>58&&this.scale<1&&this.elapsed<4)return
     this.elapsed=0;this.frame=0
-    if(rate<44&&this.level>0){
-      this.setLevel(this.level-1)
-    }else if(rate<42&&this.scale>.68){
-      this.scale=Math.max(.68,this.scale*.87)
-      this.resize()
-    }else if(rate>57 && this.scale<.99){
-      this.scale=Math.min(1,this.scale+.045)
-      this.resize()
-    }
+    const [level,scale]=adjustQuality(this.level,this.scale,rate,this.slow)
+    if(level===this.level&&scale===this.scale)return
+    this.scale=scale
+    this.setLevel(level)
   }
   sync(sim,dt){
     const {camera,vm,world,settings,fx}=this, p=sim.player

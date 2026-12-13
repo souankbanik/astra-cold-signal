@@ -1,7 +1,7 @@
 import {TICK,rulesets} from '../game/rules.js'
 import {makeFighter} from '../game/simulation.js'
 import {updatePlayer} from '../game/player.js'
-import {angle,damp,seededRandom} from '../game/math.js'
+import {angle,seededRandom} from '../game/math.js'
 import {present} from '../game/events.js'
 import {encodeControl,unpackFighter} from './protocol.js'
 
@@ -21,6 +21,7 @@ export class RemoteMatch {
   apply(frame){
     if(frame.round!==this.round||frame.tick<=this.frame)return
     const initial=this.frame===-1
+    const steps=Math.min(3,frame.tick-this.frame)
     this.time=frame.tick*TICK;this.frame=frame.tick
     this.remaining=frame.remaining;this.countdown=frame.countdown;this.score=frame.score
     this.ping=this.connection.ping
@@ -58,6 +59,7 @@ export class RemoteMatch {
         }
         Object.assign(p,next,pose)
         p.target=next
+        p.blendSteps=fresh?0:steps
       }
     }
     for(const event of frame.events)present(this,event)
@@ -68,8 +70,13 @@ export class RemoteMatch {
     const p=this.player
     this.time+=TICK
     for(const remote of this.enemies)if(remote.target){
-      for(const k of axes)remote[k]=damp(remote[k],remote.target[k],31,TICK)
-      remote.yaw+=angle(remote.target.yaw-remote.yaw)*.48
+      // Spread each 20 Hz snapshot evenly over the 60 Hz simulation.
+      // Stop at the last known pose if an update is delayed.
+      if(remote.blendSteps>0){
+        const weight=1/remote.blendSteps--
+        for(const k of axes)remote[k]+=(remote.target[k]-remote[k])*weight
+        remote.yaw+=angle(remote.target.yaw-remote.yaw)*weight
+      }
       remote.shot+=TICK;remote.hitReact+=TICK
     }
     if(p.death>=0)return
