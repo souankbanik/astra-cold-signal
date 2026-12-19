@@ -16,14 +16,14 @@ export class RemoteMatch {
     this.score=[0,0];this.status='playing';this.events=[]
     this.countdown=3;this.remaining=480;this.time=0;this.frame=-1
     this.pulseTime=-99;this.seq=0;this.pending=[]
-    this.predictor={world,rules:this.rules,random:seededRandom(23),fire(){},emit(){},overload(){}}
+    this.predictor={world,rules:this.rules,random:seededRandom(23),fire(){},melee(){},emit(){},overload(){}}
   }
   apply(frame){
     if(frame.round!==this.round||frame.tick<=this.frame)return
     const initial=this.frame===-1
     const steps=Math.min(3,frame.tick-this.frame)
     this.time=frame.tick*TICK;this.frame=frame.tick
-    this.remaining=frame.remaining;this.countdown=frame.countdown;this.score=frame.score
+    this.remaining=frame.remaining;this.countdown=frame.countdown;this.score=frame.score;this.signal=frame.signal
     this.ping=this.connection.ping
     for(const packed of frame.players){
       const next=unpackFighter(packed)
@@ -79,12 +79,13 @@ export class RemoteMatch {
       }
       remote.shot+=TICK;remote.hitReact+=TICK
     }
-    if(p.death>=0)return
+    if(p.death>=0&&!input.load1&&!input.load2&&!input.load3)return
     const seq=++this.seq
     const packet=encodeControl(p,input,seq)
     packet.round=this.round
     if(seq%2===0||packet.flags!==this.flags||packet.flags>=16)this.connection.send(packet)
     this.flags=packet.flags
+    if(p.death>=0)return
     this.pending.push({seq,yaw:p.yaw,pitch:p.pitch,input:{...input}})
     if(this.pending.length>16)this.pending.shift()
     if(!this.countdown)updatePlayer(this.predictor,p,input,TICK)

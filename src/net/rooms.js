@@ -1,3 +1,4 @@
+import {validPrimary} from '../game/weapons.js'
 import { Simulation } from '../game/simulation.js'
 import { SIZES, settingsFor, cleanName, botSeat, TICK } from '../game/rules.js'
 import { createLayout } from '../outpost/layout.js'
@@ -103,22 +104,23 @@ class Room {
     if(this.phase!=='lobby')return
     this.round++
     this.phase='loading';this.elapsed=0;this.reason=''
-    for(const member of this.clients){member.loaded=false;member.since=0;member.sequence=0}
+    for(const member of this.clients){member.loaded=false;member.late=false;member.since=0;member.sequence=0}
     this.broadcast()
   }
   launchIfReady(){
     if(this.phase!=='loading'||!this.clients.every(m=>m.loaded))return
     this.match=new Simulation(this.world,{...this.options,online:true,code:this.code,
-      humans:this.clients.map(({id,name})=>({id,name}))})
+      humans:this.clients.map(({id,name,primary})=>({id,name,primary}))})
     this.phase='active';this.elapsed=0;this.held=[]
     this.broadcast()
     this.sendFrame()
   }
   loaded(c,msg){
     if(c.loaded||msg.round!==this.round)return
+    c.primary=validPrimary(msg.primary)
     if(this.phase==='active'&&c.late){
       c.late=false;c.loaded=true
-      this.match.swapSeat({id:c.id,team:+(c.id>=this.size),name:c.name,bot:false})
+      this.match.swapSeat({id:c.id,team:+(c.id>=this.size),name:c.name,bot:false,primary:c.primary})
       this.held[c.id]=null
       this.broadcast(c.name+' joined the match.')
       c.send(snapshot(this.match,this.round,false))
@@ -130,6 +132,10 @@ class Room {
   }
   receive(c,msg){
     this.idle=0
+    if(msg.type==='rematch'&&c===this.host&&this.phase==='results'){
+      this.match=null;this.held=[];this.phase='lobby'
+      return this.start(c)
+    }
     if(msg.type==='start')return this.start(c)
     if(msg.type==='loaded')return this.loaded(c,msg)
     if(msg.type==='return'){
@@ -158,7 +164,7 @@ class Room {
     if(this.phase!=='active'||!c.loaded||msg.round!==this.round)return
     if(msg.type==='input'){
       const p=this.match.players[c.id]
-      if(msg.seq<=c.sequence||msg.life!==p.life||p.death>=0)return
+      if(msg.seq<=c.sequence||msg.life!==p.life)return
       const input=decodeControl(msg,this.held[c.id])
       if(!input)return
       this.held[c.id]=input

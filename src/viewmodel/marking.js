@@ -94,6 +94,16 @@ function transfers() {
   paint('tab', 0, 690, 402, 170, () => {
     text(c, 'A / 7', 42, 132, 146, black)
   })
+  for(const [i,key,name] of [[0,'vex','VEX–9'],[1,'rail','KSTL / M4'],[2,'auto','S–12']]){
+    paint(key,0,867+i*51,425,49,()=>{
+      line(c,5,light,2,43,21,6,39,43)
+      line(c,4,i===1?orange:'#78deeb',16,42,22,30,28,42)
+      text(c,name,55,38,37,light)
+      text(c,'KESTREL   /   07',287,30,14,light)
+      c.fillStyle=i===1?orange:'#5adfed'
+      c.fillRect(270,8,4,33)
+    })
+  }
   paint('snow', 433, 704, 574, 308, () => {
     text(c, 'A S T R A', 20, 239, 145, light)
     line(c, 20, orange, 24, 273, 529, 273)

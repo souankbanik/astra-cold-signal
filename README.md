@@ -6,14 +6,20 @@ An original Three.js Team Deathmatch game set at Kestrel Ridge. One arena, two t
 
 ## Start playing
 
-Open **release/ASTRA - Cold Signal.html** in desktop Chrome or Edge with WebGL 2 enabled. The HTML includes the game, graphics, music and audio. Solo works offline. Click the difficulty beside **Solo** to cycle Recruit, Operator and Veteran. Play alongside three AI teammates against four opponents.
+Open **release/ASTRA - Cold Signal.html** in desktop Chrome or Edge with WebGL 2 enabled. The HTML includes the game, graphics, music and audio. Solo works offline. Click the difficulty beside **Solo** to cycle Recruit, Operator and Veteran. Play alongside three AI teammates against four opponents. Open **Operator** below the play buttons to choose an ARC-7 holographic rifle, VEX-9 SMG or Kestrel-M4 marksman rifle. Every kit includes the S-12 sidearm.
+
+### Cold Signal Whiteout
+
+The first team to reach 12 triggers a 25-second blizzard. Another starts at 26. The two relays use opposite ends of the ridge. If the thresholds overlap, the second event waits for the first to end. A short private match only triggers the thresholds it reaches before the winning point.
+
+Watch for the cyan beam at Alpha Yard, Relay Bravo or Generator. Pulse outlines enemies through walls and snow for 4.5 seconds and disrupts nearby enemies in sight. Hold the marked area for four uninterrupted seconds without enemies inside. A capture gives your team three points and instantly recharges Pulse. For ten seconds, Signal Overclock gives the entire team 20% faster fire and 40% faster reload progress. The winning point ends the match immediately.
 
 ## Private matches with friends
 
 1. Everyone opens the same version. In the portable edition, choose **Multiplayer**, set a callsign and create a room. The host chooses the size and score limit.
 2. Give friends the six-character code. They enter it under **Multiplayer → Join room**. The code selects the right connection type.
 3. Choose **Switch team** for a free seat. The host can select one human name on each side to swap them. **Start match** begins loading. Each guest clicks **Enter match**. Everyone enters together after loading.
-4. A countdown starts the round. Press **Tab** during play for the scoreboard. Return to the room after a match to play again.
+4. A countdown starts the round. Press **Tab** during play for the scoreboard. On the result screen the host can select **Rematch**. Guests enter when prompted. The same room and teams are retained.
 
 | Format | Humans | Vacant seats | Default target |
 | --- | --- | --- | --- |
@@ -23,7 +29,7 @@ Open **release/ASTRA - Cold Signal.html** in desktop Chrome or Edge with WebGL 2
 
 In every format, bots fill vacancies and replace departing players. Friends can join during play. On a dedicated server the next participant inherits host controls. In Direct mode the host browser runs the match, so closing it ends the room. Keep its tab visible. The multiplayer menu leaves play running.
 
-**Direct** codes start with P. The portable file uses Direct automatically. This requires Internet access for [PeerJS signaling](https://peerjs.com/server/getting-started) and working WebRTC data connections. No microphone or camera is used. Some networks cannot establish direct connections. The game does not include a private TURN relay.
+**Direct** codes start with P. The portable file and public static sites default to Direct. This requires Internet access for [PeerJS signaling](https://peerjs.com/server/getting-started) and working WebRTC data connections. No microphone or camera is used. Some networks cannot establish direct connections. The game does not include a private TURN relay.
 
 **Server** codes start with S. Everyone must open the same running game server URL. Use the server package on a shared network or deploy it to a Node host that supports WebSockets at `/rooms`. On Windows with Node installed, extract the server zip and double-click **Start server.cmd**. Give friends on your local network the printed network address. The 127.0.0.1 address works only on the host computer. No public hosting is bundled.
 
@@ -41,7 +47,7 @@ Server mode becomes the default when the external origin is configured. The clie
 
 ## Rules and controls
 
-Each opposing elimination gives your team one point. Friendly fire is off. Reach the goal or lead when time expires. Equal scores at timeout result in a draw. Damage assists and precision bonuses increase personal points. You respawn after three seconds. Brief spawn protection ends if you attack or use a pulse. Your suit recovers health out of danger. Cyan tags identify your team. Enemies show on the radar when firing or disrupted.
+Each opposing elimination gives your team one point. Friendly fire is off. Reach the goal or lead when time expires. Equal scores at timeout result in a draw. Damage assists and precision bonuses increase personal points. You respawn after three seconds. Brief spawn protection ends if you attack, use Pulse or enter a live relay. Your suit recovers health out of danger. Cyan tags identify your team. Enemies show on the radar when firing or disrupted.
 
 | Action | Keyboard and mouse | Controller |
 | --- | --- | --- |
@@ -49,15 +55,36 @@ Each opposing elimination gives your team one point. Friendly fire is off. Reach
 | Fire / aim | Left / right click | RT / LT |
 | Sprint / slide | Shift / C while sprinting | Left stick click / B |
 | Crouch / jump | C or Ctrl / Space | B / A |
-| Recharge / disrupt | R / Q | X / LB |
+| Reload / thermal Pulse | R / Q or E | X / LB |
+| Primary / sidearm | 1 / 2 or mouse wheel | Y to swap |
+| Melee, including mid-reload | V or F | RB |
+| Choose next primary while respawning | 1 / 2 / 3 | D-pad left / down / right |
 | Scores / menu | Hold Tab / Esc or P | View / Menu |
 
-On touchscreens, use the left stick to move and the right side to look. Slide on Fire to adjust your view. Tap the radar to show scores and tap again to close. Landscape is recommended.
+If the browser blocks pointer lock, drag to look and hold G to fire. Strike or draw your pistol to cancel a reload. You keep the rounds left in each magazine.
+
+On touchscreens, use the left stick to move and the right side to look. Slide on Fire to adjust your view. Tap the radar to show scores and tap again to close. Use Swap and Strike during a fight. Tap a weapon during respawn to change the primary for that round. Landscape is recommended.
 
 ## Development
 
 Node 24 was used for development. Install dependencies with `npm ci`. Run `npm run dev` for the local development site with WebSocket rooms. Run `npm test` for simulation, AI and live socket tests. Use `npm run build` then `npm start` for the production server, or `npm run portable` for the standalone HTML. PORT defaults to 4173. HOST defaults to 0.0.0.0 for shared-network play. Production build files are in dist.
 
 Use `node qa/tdm/solo.mjs` or `node qa/tdm/browser.mjs 4` with the dev server running. The latter starts separate browser contexts. `node qa/tdm/browser.mjs 1 portable` runs a direct two-browser test from the file. The four-renderer 2v2 test needs more graphics memory and disables audio to reduce resource usage. QA scripts assume a Windows Chrome installation. The gameplay simulation runs at 60 Hz. A shared room authority sends 20 snapshots per second with local prediction, input replay, and interpolation for remote players. Small environmental props are cosmetic and simulated locally.
+
+## Release checks and OpenGame
+
+Use Node 24 and Python 3. Run `npm run release` to refresh the production files, audit the static build and write the offline HTML, static ZIP and room server ZIP under `release/`. Run `npm run check:release` with desktop Chrome installed. Run `npm run check:performance` separately for a 25-second in-game storm measurement. The project uses JavaScript without a TypeScript configuration. The static check parses the modules, resolves local imports and checks the release files. Run `python tools/handoff.py` for an editable source archive. Room protocol v2 requires matching client and host builds.
+
+With the development server running, use `node qa/tdm/overlays.mjs` to exercise dynamic resolution and check the count of every lit and empty ammo mark at three screen sizes. Use `node qa/tdm/touch.mjs` for touch controls. Auto can shrink the 3D viewport within the existing frame buffer on slower devices. The HUD stays at its own resolution. The performance test reports the active 3D width and whole-machine CPU usage alongside frame intervals and garbage collection.
+
+The OpenGame package contains the contents of `dist/` with an uncompressed root `index.html`. Solo needs no accounts. Direct rooms need Internet access and WebRTC. For the CLI, use the source root containing `opengame.json`. The first two commands are safe local checks. Run the last one only to upload a preview.
+
+```powershell
+npx.cmd --yes @opengamehq/cli@0.13.31 check . --human
+npx.cmd --yes @opengamehq/cli@0.13.31 deploy . --wait --dry-run
+npx.cmd --yes @opengamehq/cli@0.13.31 deploy . --wait
+```
+
+Check the hosted preview, then use the release flow to publish and submit to **Shooter & Survival** if eligible. Review the [jam rules](https://opengame.io/rules) before submitting.
 
 See public/NOTICES.txt for materials, fonts and open source credits, art/prompts.md for the generated backgrounds, and tools/score for the music source. No assets from the reference game are distributed.

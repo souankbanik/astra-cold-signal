@@ -9,7 +9,7 @@ export function present(sim, event) {
   if(event.to!=null&&event.to!==p.id)return
   let e=event
   switch(event.type){
-    case 'count': case 'kill': case 'start': break
+    case 'whiteout': case 'signal': case 'count': case 'kill': case 'start': break
     case 'finish':{
       const win=event.winner===p.team
       const draw=event.winner===-1

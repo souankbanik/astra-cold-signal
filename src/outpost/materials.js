@@ -163,7 +163,7 @@ export function createMaterials() {
     label: paintedSign(texture, patina),
     cloth,
     shadow: new MeshBasicMaterial({
-      transparent: true, vertexColors: true, depthWrite: false, side: DoubleSide,
+      transparent: true, vertexColors: true, depthWrite: false, side: DoubleSide, forceSinglePass: true,
       polygonOffset: true, polygonOffsetUnits: -1, polygonOffsetFactor: -2
     })
   }

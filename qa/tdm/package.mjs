@@ -1,4 +1,5 @@
-import {mkdtemp,readFile,rm} from 'node:fs/promises'
+import {PROTOCOL} from '../../src/net/protocol.js'
+import {mkdtemp,rm} from 'node:fs/promises'
 import {execFileSync} from 'node:child_process'
 import {join,resolve} from 'node:path'
 import {tmpdir} from 'node:os'
@@ -17,14 +18,16 @@ try{
     const base='http://127.0.0.1:'+port
     const html=await(await fetch(base)).text()
     assert.match(html,/Multiplayer/)
-    for(const [,file] of html.matchAll(/(?:href|src)="(\/[^"]+)"/g)){
-      const r=await fetch(base+file)
+    const files=Array.from(html.matchAll(/(?:href|src)="((?:\.\/|\/)[^"]+)"/g))
+    assert.ok(files.length>3,'Entry assets were not detected')
+    for(const [,file] of files){
+      const r=await fetch(new URL(file,base))
       assert.ok(r.ok,file)
       await r.body.cancel()
     }
     const socket=new WebSocket('ws://127.0.0.1:'+port+'/rooms')
     await once(socket,'open')
-    socket.send(JSON.stringify({type:'create',protocol:1,name:'Host',size:4}))
+    socket.send(JSON.stringify({type:'create',protocol:PROTOCOL,name:'Host',size:4}))
     const room=JSON.parse((await once(socket,'message'))[0].data)
     assert.equal(room.seats.length,8)
     assert.equal(room.seats.filter(s=>s.bot).length,7)

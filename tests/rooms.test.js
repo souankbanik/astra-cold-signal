@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {RoomHub} from '../src/net/rooms.js'
-import {decodeControl,encodeControl,packFighter,unpackFighter} from '../src/net/protocol.js'
+import {PROTOCOL,decodeControl,encodeControl,packFighter,unpackFighter} from '../src/net/protocol.js'
 import {Simulation} from '../src/game/simulation.js'
 import {seatsFor,TIME_LIMIT,TICK,COUNTDOWN} from '../src/game/rules.js'
 import {createLayout} from '../src/outpost/layout.js'
@@ -14,7 +14,7 @@ function create(size) {
  const join=(name,request)=>{
    const messages=[]
    const c=hub.connect(raw=>messages.push(JSON.parse(raw)))
-   c.receive({...request,protocol:1,name})
+   c.receive({...request,protocol:PROTOCOL,name})
    c.last=type=>messages.filter(m=>m.type===type).at(-1)
    return c
  }
@@ -166,4 +166,46 @@ test('bot-only 4v4 ends and team totals equal opposing deaths',()=>{
  for(const team of [0,1]) {
    assert.equal(sim.score[team],sim.players.filter(p=>p.team!==team).reduce((s,p)=>s+p.stats.deaths,0))
  }
+})
+
+test('only host can rematch, with fresh kits, room and seats preserved',()=>{
+  const {room,host,add,play,hub}=create(4)
+  const guest=add(),sim=play()
+  const previous=room.round,code=room.code
+  sim.finish(0)
+  for(let n=0;n<4;n++)hub.advance(TICK)
+  assert.equal(room.phase,'results')
+  guest.receive({type:'rematch'})
+  assert.equal(room.phase,'results')
+  host.receive({type:'rematch'})
+  assert.equal(room.phase,'loading')
+  assert.equal(room.round,previous+1)
+  guest.receive({type:'loaded',round:previous,primary:1})
+  assert.equal(guest.loaded,false)
+  guest.receive({type:'loaded',round:room.round,primary:2})
+  host.receive({type:'loaded',round:room.round,primary:99})
+  assert.equal(room.phase,'active')
+  assert.equal(room.code,code)
+  assert.equal(room.match.players[guest.id].weapon,2)
+  assert.equal(room.match.players[host.id].weapon,0)
+  assert.deepEqual(room.match.score,[0,0])
+  assert.equal(room.match.signal.wave,0)
+})
+
+test('a guest still loading at match point starts the rematch as a full member',()=>{
+  const {room,host,add,play,hub}=create(4)
+  const sim=play(),guest=add()
+  assert.equal(guest.late,true)
+  sim.finish(0)
+  hub.advance(TICK)
+  assert.equal(room.phase,'results')
+  host.receive({type:'rematch'})
+  assert.equal(guest.last('room').late,false)
+  for(const c of room.clients)c.receive({type:'loaded',round:room.round,primary:1})
+  assert.equal(room.phase,'active')
+  const seat=room.match.players[guest.id]
+  assert.equal(seat.bot,false)
+  assert.equal(seat.weapon,1)
+  guest.disconnect()
+  assert.equal(room.match.players[guest.id].bot,true)
 })

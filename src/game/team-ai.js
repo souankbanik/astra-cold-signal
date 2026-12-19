@@ -1,4 +1,5 @@
 import { angle, clamp, range, seededRandom } from './math.js'
+import { objective,stormStrength } from './signal.js'
 import { eye } from './player.js'
 import { freeAt, sight } from './collision.js'
 
@@ -8,9 +9,9 @@ import { freeAt, sight } from './collision.js'
 const minds = new WeakMap()
 const squads = new WeakMap()
 const skills = [
-  { reaction: .88, tracking: 5.4, turn: 3.3, spread: .11, burst: 1.6, rest: 1.78, vision: 19, pulse: .12 },
-  { reaction: .65, tracking: 7.1, turn: 4.2, spread: .085, burst: 1.9, rest: 1.47, vision: 22, pulse: .23 },
-  { reaction: .37, tracking: 8.9, turn: 5.2, spread: .05, burst: 2.4, rest: .93, vision: 26, pulse: .42 },
+  { reaction: .88, tracking: 5.4, turn: 3.3, spread: .11, burst: .5, rest: .7, vision: 19, pulse: .12 },
+  { reaction: .65, tracking: 7.1, turn: 4.2, spread: .085, burst: .66, rest: .56, vision: 22, pulse: .23 },
+  { reaction: .37, tracking: 8.9, turn: 5.2, spread: .05, burst: .86, rest: .4, vision: 26, pulse: .42 },
 ]
 const to = (a,b) => Math.atan2(a.x-b.x, a.z-b.z)
 const live = p => p.death<0 && p.health>0
@@ -51,11 +52,11 @@ function perceive(sim,p,m) {
   for(const q of sim.players) {
     if(q.team===p.team || !live(q))continue
     const d=range(p,q)
-    if(d>skill.vision)continue
+    if(d>(p.thermal>0?32:skill.vision*(1-.52*stormStrength(sim))))continue
     const fov=Math.abs(angle(to(p,q)-p.yaw))
     const sound=q.shot<.18?18:q.sprint>.65&&q.move>.3&&q.grounded?7:0
     if(sound-d>volume){heard=q;volume=sound-d}
-    if(fov>1.18+(d<5?.35:0))continue
+    if(!p.thermal&&fov>1.18+(d<5?.35:0))continue
     const head=eye(q), chest=at(q,head.y-.44+.15*q.crouch)
     const spot=sight(sim.world,origin,chest)?chest:sight(sim.world,origin,head)?head:null
     if(!spot)continue
@@ -190,7 +191,7 @@ function evade(sim,p,m,enemy) {
     m.sideSpeed=r()<.19?.12:.55+.44*r()
     if(r()<.12 && distance>6)m.duck=now+.23+r()*.3
   }
-  const forward=clamp((distance-m.range)*.135,-.58,.88)
+  const forward=distance<4.5?-.95:clamp((distance-m.range)*.15,-.74,.78)
   let right=m.sideSpeed*m.side
   let x=dx*forward-dz*right,z=dz*forward+dx*right
   if(!freeAt(sim.world,p.x+x*.8,p.z+z*.8,.35)){
@@ -213,6 +214,21 @@ function evade(sim,p,m,enemy) {
   return {x,z}
 }
 
+// Choose the two closest available bots per squad. Keep assignments stable
+// across individual turns and let another teammate replace a fallen runner.
+const relayRoles=new WeakMap()
+function relayRole(sim,p,site){
+  let order=relayRoles.get(sim)
+  if(!order||order.wave!==sim.signal.wave||sim.time>=order.until){
+    const runners=[[],[]]
+    for(const actor of sim.players)if(actor.bot&&live(actor))runners[actor.team].push(actor)
+    for(const squad of runners)squad.sort((a,b)=>range(a,site)-range(b,site)||a.id-b.id)
+    order={runners,wave:sim.signal.wave,until:sim.time+1.2}
+    relayRoles.set(sim,order)
+  }
+  return order.runners[p.team].indexOf(p)
+}
+
 function traverse(sim,p,m,cmd) {
   const now=sim.time
   if(m.cover && m.rest<=now){m.cover=null;clearPath(m)}
@@ -220,6 +236,30 @@ function traverse(sim,p,m,cmd) {
     cmd.crouch=true
     return {x:0,z:0}
   }
+  const site=objective(sim)
+  // Two runners take opposite edges. The others cover the approaches.
+  if(site&&!m.cover){
+    const offset=relayRole(sim,p,site)
+    const runner=offset>=0&&offset<2
+    const angle=(p.team?Math.PI:0)+(offset%2?1:-1)*.92
+    const radius=runner?1.5:6.1
+    const x=site.x+Math.sin(angle)*radius,z=site.z+Math.cos(angle)*radius
+    const dest=freeAt(sim.world,x,z,.4)?{x,z}:site
+    if(range(p,site)<2.3&&runner){
+      cmd.crouch=!m.visible
+      if(!m.visible)m.look=to(p,site)+Math.sin(now*1.6)
+      return {x:0,z:0}
+    }
+    if(runner||!m.visible){
+      if(m.kind!=='relay'||now>m.reconsider)changePath(sim,p,m,'relay',dest,1.3)
+      while(m.path.length&&range(p,m.path[0])<.42)m.path.shift()
+      const next=m.path[0]||dest
+      if(!m.visible)m.look=to(p,next)
+      cmd.run=!m.visible&&range(p,site)>5
+      const distance=Math.max(.48,range(p,next))
+      return {x:(next.x-p.x)/distance,z:(next.z-p.z)/distance}
+    }
+  }else if(m.kind==='relay')clearPath(m)
   if(m.visible && !m.cover){
     if(m.kind)clearPath(m)
     return evade(sim,p,m,m.last)
@@ -244,18 +284,23 @@ function traverse(sim,p,m,cmd) {
 
 function avoid(sim,p,m,walk,cmd){
   const now=sim.time
+  // Yield to nearby squadmates, but never mistake an intentional stop at
+  // cover or a relay for failed navigation and jump out of the capture.
+  const stopped=walk.x===0&&walk.z===0
+  if(stopped)m.recover=0
   for(const friend of sim.players) {
     if(friend===p || !live(friend))continue
     const d=range(friend,p)
-    if(d>=1.45)continue
-    const strength=(1.45-d)/Math.max(.05,d)
+    const spacing=friend.team!==p.team?(m.kind==='relay'?2.9:3.8):m.kind==='relay'?1.35:2.45
+    if(d>=spacing)continue
+    const strength=(spacing-d)*.86/Math.max(.05,d)
     walk.x+=(p.x-friend.x)*strength
     walk.z+=(p.z-friend.z)*strength
   }
   if(now>m.check){
     m.check=now+.64
     const moved=Math.hypot(p.x-m.lastX,p.z-m.lastZ)
-    if(!m.cover&&!m.visible&&moved<.34 && p.grounded){
+    if(!stopped&&!m.cover&&!m.visible&&moved<.34 && p.grounded){
       // Recover from a pair of actors arriving at a corner together.
       const s=sign(m.random)
       const a=Math.atan2(walk.x,walk.z)
@@ -306,16 +351,17 @@ function face(sim,p,m,dt,cmd) {
   p.yaw=angle(p.yaw+clamp(angle(m.look-p.yaw)*step,-limit,limit))
   p.pitch=clamp(p.pitch+clamp((m.pitch-p.pitch)*step,-limit*.7,limit*.7),-1.45,1.45)
   if(!m.visible||m.protected||now<m.ready||p.reload||now<m.nextBurst||!p.ammo)return
-  if(Math.abs(angle(p.yaw-m.look))>.113 || Math.abs(p.pitch-m.pitch)>.124)return
-  if(!sight(sim.world,origin,target))return
-  if(now>=m.burstEnd) {
-    if(m.burstEnd>0){
-      m.nextBurst=now+skill.rest*(.67+.62*r())
-      m.burstEnd=0
-      return
-    }
-    m.burstEnd=now+(skill.burst+r()*2)*.097
+  if(m.burstEnd>0&&now>=m.burstEnd){
+    m.nextBurst=now+skill.rest+.2*r()
+    m.burstEnd=0
+    return
   }
+  // Aim error is re-sampled within a burst. Allow the muzzle to track that
+  // small correction without stuttering. Cover always stops fire at once.
+  const tolerance=m.burstEnd?.31:.113
+  if(Math.abs(angle(p.yaw-m.look))>tolerance||Math.abs(p.pitch-m.pitch)>tolerance+.011)return
+  if(!sight(sim.world,origin,target))return
+  if(!m.burstEnd)m.burstEnd=now+skill.burst+r()*.24
   cmd.fire=true
 }
 
@@ -331,6 +377,7 @@ export function botControls(sim,p,dt) {
   const walk=traverse(sim,p,m,cmd)
   if(m.duck>sim.time)cmd.crouch=true
   face(sim,p,m,dt,cmd)
+  if(objective(sim)&&!p.pulse&&sim.time>sim.signal.end-24-(p.id%4)*1.9)cmd.pulse=true
   avoid(sim,p,m,walk,cmd)
   cmd.reload=!p.reload && !cmd.fire && (p.ammo===0||p.ammo<11 && !m.visible && p.shot>.47)
   return cmd

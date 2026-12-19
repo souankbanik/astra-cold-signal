@@ -16,3 +16,9 @@
   .t-pulse{bottom:32vh}
   #touch .t-fire,.t-ads{bottom:21vh}
 }
+
+.t-melee{right:calc(3vw + var(--btn)*2.48);bottom:calc(23vh + var(--btn)*1.8)}
+.t-swap{left:calc(4vw + var(--btn)*1.25);bottom:44vh}
+@media(max-aspect-ratio:4/5){.t-swap{bottom:32vh}}
+
+#touch.respawning > :not(.t-pause){display:none}

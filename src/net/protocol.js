@@ -1,5 +1,5 @@
 import {clamp} from '../game/math.js'
-export const PROTOCOL=1
+export const PROTOCOL=2
 export const CODESET='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 export const CODE_LENGTH=6
 export const VALID_CODE=/^[PS][A-HJ-NP-Z2-9]{5}$/
@@ -11,7 +11,7 @@ export function makeCode(prefix='S'){
 }
 
 export const HELD=['fire','run','crouch','aim']
-export const EDGES=['pressed','jump','duckPressed','pulse','reload']
+export const EDGES=['pressed','jump','duckPressed','pulse','reload','melee','primary','secondary','swap','load1','load2','load3']
 const booleans=[...HELD,...EDGES]
 export function encodeControl(p,input,seq){
   let flags=0
@@ -34,8 +34,8 @@ export function decodeControl(packet,prior){
 const core=['x','y','z','vx','vy','vz','yaw','pitch','ammo','reload','health','shot','hurt','hit',
   'impactDir','kick','kickYaw','bob','phase','crouch','slide','sliding','sprint','move','jump','landing',
   'ads','stun','shield','death','respawn','equip','delay','bloom','pulse','combo','comboTime','streak',
-  'hitReact','slideWait','grace','stepTime','fireWait','jumpBuffer','life','ack']
-const stats=['score','kills','deaths','assists','critical','combo','shots','hits','damage']
+  'hitReact','slideWait','grace','stepTime','fireWait','jumpBuffer','life','ack','primary','weapon','reserve','draw','strike','meleeWait','thermal','boost','scanStorm']
+const stats=['score','kills','deaths','assists','critical','combo','shots','hits','damage','signals']
 const round=n=>Math.round(n*1000)/1000
 
 export function packFighter(p){
@@ -54,7 +54,7 @@ export function unpackFighter(values){
   return p
 }
 export function snapshot(sim,roundId,drain=true){
-  return {type:'frame',round:roundId,tick:sim.frame,score:sim.score.slice(),winner:sim.winner,
+  return {type:'frame',round:roundId,tick:sim.frame,signal:{...sim.signal},score:sim.score.slice(),winner:sim.winner,
     remaining:round(sim.remaining),countdown:round(sim.countdown),
     players:sim.players.map(packFighter),events:drain?sim.stream.splice(0):[]}
 }

@@ -296,14 +296,16 @@ export function patch(sample,mat,nx,ny,width,height) {
   }
 }
 
-export function emit() {
+export function emit(filename='arc7', islands={}) {
   // Ambient visibility is baked only in development; the game only decodes an asset.
   const meshes=[...batches.values()]
   let total=0,faces=0
   const pos=[],norm=[],idx=[]
   for(const b of meshes) {
     console.log(b.part,b.type,b.p.length/3,'vertices',b.idx.length/3,'triangles')
-    for(const v of b.p) pos.push(v)
+    // Keep different weapons out of each other's occlusion bake.
+    const shift=(islands[b.part]??0)*256
+    for(let j=0;j<b.p.length;j++)pos.push(b.p[j]+(j%3===0?shift:0))
     for(const v of b.n) norm.push(v)
     for(const v of b.idx) idx.push(total+v)
     total+=b.p.length/3
@@ -347,5 +349,5 @@ export function emit() {
   const file=Buffer.concat([Buffer.from(new Uint32Array([header.length]).buffer),header,...chunks])
   const final=gzipSync(file,{level:9})
   console.log('Mesh package',Math.round(final.length/1024),'KiB')
-  writeFileSync(work('../../public/viewmodel/arc7.mesh'),final)
+  writeFileSync(work('../../public/viewmodel/'+filename+'.mesh'),final)
 }

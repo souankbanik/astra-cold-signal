@@ -1,7 +1,7 @@
 # ASTRA · Cold Signal
 ## Start here on a new PC
 
-**Source handoff for the next developer and AI coding assistant · 12 December 2026**
+**Source handoff for the next developer and AI coding assistant · 18 December 2026**
 
 ASTRA is a browser-based Three.js Team Deathmatch game. The arena is Kestrel Ridge. You can play offline, host a room from a browser, or run the supplied Node.js multiplayer server. **No permanent host has been selected or deployed.** There is no requirement to use the original PC, drive letter, account, hosting link, or AI tool.
 
@@ -30,6 +30,7 @@ For the next coding assistant, open this directory as the workspace. Read this g
 | What you received | What it can do |
 |---|---|
 | **ASTRA - Source.zip** | Editable client, simulation, server, tests, runtime assets, authoring scripts, available source art and documentation. Rebuild on the new PC. |
+| **ASTRA - OpenGame.zip** | Uncompressed static build with index.html at the archive root. Upload it to a compatible static host, or use the CLI from the editable source root as described in [README.md](README.md#release-checks-and-opengame). |
 | **ASTRA - Cold Signal.html** | Portable player build. Double-click for offline Solo or online Direct rooms. This file embeds its own assets. |
 | **ASTRA - Room Server.zip** | Prebuilt Node server and compiled site. Extract separately and run `node server/start.mjs` or `Start server.cmd` on Windows with Node installed. Its small package.json has no build script. For edits or a source-based deployment, get the source ZIP. |
 | **dist/** | Generated browser files. A static host can serve them. The Node room authority lives outside this directory. |
@@ -64,7 +65,7 @@ npm run dev
 ```
 
 - `npm ci` recreates the local dependency directory from the lockfile. Run it in a fresh checkout. Do not bring another computer's `node_modules`.
-- `npm test` starts its own short-lived test servers. The handoff suite contains 16 tests. Expect no failures.
+- `npm test` starts its own short-lived test servers. Expect the simulation, audio, flight, room and socket tests to pass.
 - Open [http://127.0.0.1:5173](http://127.0.0.1:5173). Test **Solo**, then **Multiplayer → Server**. Leave the terminal open while using the game. Stop that process with **Ctrl+C**.
 - The dev server is loopback-only. Hot reload is disabled so file edits do not reset a round. Refresh manually after edits. The Vite plugin provides `/rooms` in development and preview.
 - If PowerShell reports that npm.ps1 cannot run, substitute `npm.cmd` for `npm` in the commands. No machine-wide policy change is needed.
@@ -116,8 +117,8 @@ The browser automatically chooses the transport when joining from the code prefi
 2. Click **Create room**. Share the six characters exactly. A friend opens the same site, types the code and selects **Join room**. **Copy invite link** is hidden on file and loopback URLs. A link with `?join=CODE` prefills the field. The guest still confirms the join.
 3. Use **Switch team** if space exists. In doubles or squads, the host can select one human name from each team to swap players.
 4. The host clicks **Start match**. **Every guest clicks Enter match.** The countdown begins after everyone loads. An initial load taking over 90 seconds returns the group to the lobby. In any active match a late guest takes a bot seat after loading.
-5. Use **Tab** for scores or tap the radar on touch. **Esc/P** opens the menu. Solo pauses. Multiplayer keeps running. If the cursor is free, click the arena once to capture it. That click should not fire. Permit pointer lock if asked. Drag to look and use F to fire when capture is unavailable.
-6. At match end check the summary. Return to the room to rematch. The host can reopen the lobby and the server also resets it after about 24 seconds. Leaving an empty room destroys its code.
+5. Use **Tab** for scores or tap the radar on touch. **Esc/P** opens the menu. Solo pauses. Multiplayer keeps running. If the cursor is free, click the arena once to capture it. That click should not fire. Permit pointer lock if asked. Drag to look and use G to fire when capture is unavailable.
+6. At match end check the summary. The host can choose Rematch immediately. Guests select Enter match when prompted. The host can reopen the lobby and the server also resets it after about 24 seconds. Leaving an empty room destroys its code.
 
 | Format | Human players | Other seats | Default target |
 |---|---:|---|---:|
@@ -126,7 +127,7 @@ The browser automatically chooses the transport when joining from the code prefi
 | 2v2 | 1–4 | Bots fill open seats on either team. | 20 |
 | 4v4 | 1–8 | Fill vacancies with AI, including after a departure while the authority is still running. | 40 |
 
-Host targets are 10, 20, 30, 40 or 50. A match lasts up to eight minutes after a three-second countdown. Each elimination adds one team point. Assists and bonuses affect individual scores. Friendly fire is off. Respawn takes three seconds. A tie at timeout is a draw. The player controls table is in [README.md](README.md).
+Host targets are 10, 20, 30, 40 or 50. A match lasts up to eight minutes after a three-second countdown. Each elimination adds one team point. At 12 and 26, Whiteout activates a capturable relay worth three team points. See [Whiteout rules](README.md#cold-signal-whiteout). Assists and bonuses affect individual scores. Friendly fire is off. Respawn takes three seconds. A tie at timeout is a draw. The player controls table is in [README.md](README.md).
 
 ## 4. Hosting decision
 
@@ -139,11 +140,11 @@ Host targets are 10, 20, 30, 40 or 50. A match lasts up to eight minutes after a
 | Share one Wi-Fi network | Local production Node server | Keep that PC running |
 | Public URL, dedicated rooms, minimal setup | Render Web Service or Railway service | Check usage limits, sleep and region before committing |
 | More control over region and usage | Linux VM with one Node process and HTTPS proxy | Someone maintains the OS, TLS and process restart |
-| Static site only | Cloudflare Pages, Vercel static or similar | Solo and Direct. Users must select Direct. Server mode needs a separate architecture change. |
+| Static site only | Cloudflare Pages, Vercel static or similar | Solo and Direct are available. Set VITE_ROOM_SERVER at build time for a separate Node room service. |
 
 **Keep exactly one instance and one Node worker.** Rooms, scores and bots live in an in-memory Map. Separate replicas can route friends to different room pools. Restarting or redeploying loses current rooms. No database is required for this version. Browser settings and records live under `cold-signal.tdm.2` in local storage. A new device, browser profile or domain starts with separate records.
 
-For any provider, use the site root `/`, a single public HTTPS origin, the provider-assigned port, and WebSocket upgrades at **exactly** `/rooms`. The client derives `wss://your-domain/rooms` from an HTTPS page. It uses `ws://` for HTTP. There is no configurable separate backend URL. A separate frontend domain must proxy that path to the game server or the client connection code must change.
+For any provider, use the site root `/`, a single public HTTPS origin, the provider-assigned port, and WebSocket upgrades at **exactly** `/rooms`. The client derives `wss://your-domain/rooms` from an HTTPS page. It uses `ws://` for HTTP. For a separate frontend domain, set VITE_ROOM_SERVER to the public HTTPS origin of the room service before building. Never include credentials in this public setting.
 
 ## 5. Render
 
@@ -267,6 +268,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --include=dev
 COPY index.html vite.config.js ./
+COPY tools/delivery-textures.mjs ./tools/
 COPY public ./public
 COPY server ./server
 COPY src ./src
@@ -291,7 +293,7 @@ For a local test use `docker build -t astra-tdm .` and `docker run --rm -p 127.0
 
 ### Static hosting only
 
-For a shareable URL with Solo and browser-hosted rooms, build the project and deploy the **contents of dist** at the domain root, with index.html at the top. For example, use [Cloudflare Pages Direct Upload](https://developers.cloudflare.com/pages/get-started/direct-upload/) with the dist folder. The separate portable HTML can exceed the [single-asset size limit](https://developers.cloudflare.com/pages/platform/limits/). Static hosting does not run `server/start.mjs`. On an HTTP-hosted build the menu initially suggests **Server**, so explicitly select **Direct** when creating a room on a static site. Expect a P code. To make Server rooms the default experience, choose the Node deployment instead.
+For a shareable URL with Solo and browser-hosted rooms, build the project and deploy the **contents of dist** at the domain root, with index.html at the top. For example, use [Cloudflare Pages Direct Upload](https://developers.cloudflare.com/pages/get-started/direct-upload/) with the dist folder. The separate portable HTML can exceed the [single-asset size limit](https://developers.cloudflare.com/pages/platform/limits/). Static hosting does not run `server/start.mjs`. Public static sites default to **Direct** and a P code. Loopback and LAN addresses default to **Server**. Select Server manually on a public Node deployment or configure VITE_ROOM_SERVER when building a static frontend.
 
 ## 7. Acceptance and updates
 
@@ -320,6 +322,7 @@ Room codes are invitations, not user accounts or private authentication. Anyone 
 |---|---|
 | [index.html](index.html), [src/main.js](src/main.js) | Page structure, entry, menus, loading, active match, pause, match ending, summary and frame loop. |
 | [src/interface](src/interface) | `menu.js` manages preferences and records. `lobby.js` runs the room UI. `hud.js` draws scores, radar, tags and feedback. CSS controls desktop and touch layouts. |
+| [src/game/signal.js](src/game/signal.js), [src/game/weapons.js](src/game/weapons.js) | Storm timing, capture, overclock and primary and secondary weapon profiles. |
 | [src/game/rules.js](src/game/rules.js) | Team sizes, goals, clocks, callsigns, bot seats, radio text and stat fields. |
 | [src/game/simulation.js](src/game/simulation.js) | Shared match authority, spawns, scoring, timing and results. Both local play and the room host use these rules. |
 | [src/game](src/game) | `input.js` handles mouse lock, gamepad and touch. `player.js` updates movement. `team-ai.js` drives bots. `navigation.js` and `collision.js` use the map layout. `events.js` translates match events for the local player. |
@@ -356,12 +359,18 @@ Run from the source root. Use the top-level lockfile. The optional narration too
 | `npm run dev` | Starts the local dev site. Keep running in a separate terminal for the browser tests. |
 | `npm run check:browser` | Solo UI, fast-forwarded round and two browser contexts in a 4v4 room. |
 | `node qa/tdm/browser.mjs 2` | Four browser contexts, full roster, swap and bot replacement. Heavy on an 8 GB machine. The test staggers loads and disables audio in this case. |
+| `node qa/tdm/audio.mjs` | Render a reproducible stereo mix in the browser. Set ASTRA_PCM to a path to write raw signed 16-bit interleaved stereo at 44.1 kHz. Requires the dev server. |
+| `node qa/tdm/touch.mjs` | Test the HUD and controls in phone portrait and landscape emulation, including a respawn kit change. Requires the dev server. |
+| `node qa/tdm/whiteout.mjs 60 101` | Play 60 seeded AI matches across three difficulties to check relay timing, captures, reloads, spacing and score balance. |
 | `node qa/tdm/lock.mjs` | Pointer capture after loading, Escape, a rejected resume and Solo. Uses localhost by default. |
 | `node qa/squads/arena.mjs 3 1 40` | Three simulated Operator matches to a target of 40. Use as a tuning signal, not a human playtest. |
 | `npm run portable` | Generates the self-contained HTML in release. |
 | `node qa/offline.mjs` and `node qa/offline.mjs touch` | Open that file offline in desktop and emulated touch modes. |
 | `node qa/tdm/browser.mjs 1 portable` and `node qa/tdm/late.mjs` | Real signaling, separate browsers, late join and rematch. Require internet. |
-| `npm run release` | Rebuild notices, dist, portable HTML and the small runtime server ZIP. Requires Node dependencies and a working `python` command. |
+| `npm run release` | Rebuild notices, dist, portable HTML, uncompressed OpenGame ZIP and the small runtime server ZIP. Run the static audit. Requires Node dependencies and a working `python` command. |
+| `npm run check:static` | Parse source modules, resolve relative imports and check the compiled site. Requires dist. |
+| `npm run check:release` | Test production Solo, pointer capture, offline file, private rooms, rematch and the extracted room server after a release build. |
+| `npm run check:performance` | Measure a 25-second Whiteout with seven bots and a real browser client. Set ASTRA_METRICS to a JSON output path to save the results. |
 | `node qa/tdm/package.mjs` | Extract that server ZIP to a temporary folder, check static files and create a WebSocket room. Requires Python. |
 | `python tools/handoff.py` | Generate the separate editable source ZIP and SHA-256. Review the archive before transferring. |
 
@@ -376,8 +385,11 @@ The files in `public/` are already built. Do not regenerate them for deployment.
 | Task | Where to start |
 |---|---|
 | Ground maps | `node tools/ground.mjs` uses sharp, the level layout and local scans. Missing scans are fetched from Poly Haven. Keep `qa/review/` available for the preview output. |
-| Opponent art | `node qa/opposition/atlas.mjs` and `node qa/opposition/bake.mjs`. Rebuild occlusion after changing topology. |
+| Opponent art | `node qa/opposition/atlas.mjs` and `node qa/opposition/bake.mjs`. Run `node qa/opposition/lod.mjs` for the distance index buffers. Rebuild occlusion and these buffers after changing topology. |
 | First-person art | `qa/viewmodel/build.mjs` drives the procedural mesh build. Its full visibility bake calls Python, NumPy and embreex. See `qa/viewmodel/bake.py`. `surfaces.py` and `exposure.py` use NumPy, OpenCV and Pillow. |
+| Weapon kit art | `node qa/viewmodel/arsenal.mjs` and `node qa/viewmodel/catalog.mjs`. The latter needs the dev server. |
+| Environment probe | Run `node qa/bake-probe.mjs` with the dev server running after a major map or lighting change. |
+| Combat foley | `python tools/cold-foley.py` synthesizes the original one-shots and then runs the ElevenLabs mix from `tools/field-mix.py`. The six source MP3s are in `tools/field-recordings`. Use NumPy, SciPy and FFmpeg with libvorbis. |
 | Effects and score | `python tools/sound.py` and [tools/score/README.md](tools/score/README.md). The score uses NumPy, SciPy and SoundFile with Ogg Vorbis support. |
 | Radio calls | Edit comms in rules.js. In `tools/narration/`, run its own `npm ci`, then `node make.mjs bf_emma` and `python radio.py`. The first run downloads model files. The voice tool is optional. |
 | Assets and credits | [art/prompts.md](art/prompts.md), [public/NOTICES.txt](public/NOTICES.txt) and [outpost credits](public/outpost/CREDITS.md). Keep source and license information with transferred work. |

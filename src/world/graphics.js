@@ -7,11 +7,14 @@ import {createAirlift} from '../airlift/index.js'
 import {createReactive} from '../reactive/index.js'
 import {makeGround,loadTerrain} from './terrain.js'
 import {addSun,createSky,bakeReflections,snowField,sunDirection} from './sky.js'
+import {loadReflection} from './reflections.js'
+import {SignalField,thermalLayer} from './signal.js'
+import {gun} from '../game/weapons.js'
 import {Effects} from './effects.js'
 import {Grade} from './post.js'
 import {initialLevel,pixelBudget,adjustQuality} from './quality.js'
 import {clamp,damp,mix} from '../game/math.js'
-import {eye} from '../game/player.js'
+import {playerHeight} from '../game/player.js'
 import {sight} from '../game/collision.js'
 
 const sunRay=new T.Vector3(), shadowRay=new T.Vector3()
@@ -24,9 +27,30 @@ export function rendererId(renderer) {
   return info?gl.getParameter(info.UNMASKED_RENDERER_WEBGL):''
 }
 
+// WebGL uploads can trigger synchronous image decoding on first draw.
+// Ask the browser to decode unique images while shader programs link.
+function decodeSurfaces(terrain,scene,weapon) {
+  const images=new Set()
+  const add=tex=>{if(tex?.image?.decode)images.add(tex.image)}
+  const scan=object=>{
+    const m=object.material
+    if(!m)return
+    add(m.map);add(m.normalMap);add(m.roughnessMap);add(m.userData?.surface)
+  }
+  for(const tex of Object.values(terrain))add(tex)
+  scene.traverse(scan);weapon.traverse(scan)
+  // A browser can decline the hint. The normal texture upload is the fallback.
+  return Promise.allSettled(Array.from(images,image=>image.decode()))
+}
+
 export class Graphics {
   constructor(canvas,settings) {
     this.canvas=canvas
+    this.weaponState={}
+    this.eye=new T.Vector3()
+    this.lightProbe=new T.Vector3()
+    this.viewVolume=new T.Frustum()
+    this.viewProjection=new T.Matrix4()
     this.settings=settings
     const renderer=this.renderer=new T.WebGLRenderer({
       canvas,alpha:false,antialias:false,powerPreference:'high-performance',stencil:false
@@ -56,26 +80,43 @@ export class Graphics {
     const {renderer,scene,level}=this
     progress(.1)
     const assets=loadTerrain()
+    const probe=loadReflection().catch(()=>null)
     const vm=this.vm=createViewmodel()
+    // Decode the shared suit atlases and dropship textures alongside the terrain.
+    this.airlift=createAirlift(scene)
+    for(let i=0;i<8;i++)this.pools[i%2].push(this.createUnit(i%2))
     const world=this.world=createOutpost(scene)
     this.sun=addSun(scene,renderer,level)
+    this.outpostChunks=world.group.children.filter(o=>o.isMesh&&o.name.startsWith('Outpost / '))
+    for(const mesh of this.outpostChunks){
+      mesh.geometry.computeBoundingBox()
+      mesh.matrixAutoUpdate=false // station vertices are built in world space
+    }
     const terrain=await assets
     this.terrain=terrain
-    createSky(scene,terrain)
+    // Limit oblique texture taps on the automatic integrated-GPU path.
+    // The weapon and the HUD retain their full material detail.
+    this.worldTextures=new Set(Object.values(terrain))
+    for(const {material} of this.outpostChunks){
+      for(const tex of [material.map,material.normalMap,material.roughnessMap]){
+        if(tex?.anisotropy>2)this.worldTextures.add(tex)
+      }
+    }
+    this.configureFiltering()
+    const sky=createSky(scene,terrain)
     makeGround(scene,terrain)
     progress(.46)
-    await Promise.all([world.ready,vm.ready])
+    const [cached]=await Promise.all([probe,world.ready,vm.ready,this.airlift.ready])
     progress(.6)
-    await new Promise(resolve=>requestAnimationFrame(resolve))
-    this.reflections=bakeReflections(renderer,scene,new T.Vector3(.2,2.25,15.8),level)
+    const decoded=decodeSurfaces(terrain,scene,vm.scene)
+    this.reflections=cached??bakeReflections(renderer,scene,new T.Vector3(.2,2.25,15.8),level)
+    if(cached)scene.environment=cached.texture
     vm.scene.environment=scene.environment
-    this.airlift=createAirlift(scene)
-    await this.airlift.ready
     this.snow=snowField(scene,level)
+    this.signal=new SignalField(scene,sky)
     this.effects=new Effects(scene)
     this.reactive=createReactive(scene,world)
     this.grade=new Grade(renderer,level,terrain)
-    for(let i=0;i<4;i++)this.pools[i%2].push(this.createUnit(i%2))
     this.resize()
     progress(.78)
     this.camera.position.set(world.start.x,1.635,world.start.z)
@@ -87,12 +128,50 @@ export class Graphics {
     renderer.setRenderTarget(this.grade.layer)
     const closePrograms=renderer.compileAsync(vm.scene,vm.camera)
     renderer.setRenderTarget(null)
-    await Promise.all([worldPrograms,closePrograms])
+    await Promise.all([worldPrograms,closePrograms,decoded])
     progress(.92)
     return world
   }
+  warmUp(sim){
+    // CompileAsync links programs, but some drivers wait until first draw
+    // to specialize them. Exercise the rare passes behind the loading screen.
+    if(this.warmed)return
+    this.warmed=true
+    const {signal,renderer,effects,vm}=this
+    const sample=this.units.values().next().value
+    if(!sample)return
+    const p=sim.player
+    signal.wave.visible=signal.beacon.visible=effects.pulse.visible=sample.thermal.visible=true
+    // The nearest ally spawns just outside the camera frustum.
+    // Place the sample on the center ray to force an actual skinned draw.
+    sample.root.visible=true
+    sample.root.position.set(0,0,12)
+    sample.thermal.frustumCulled=false
+    sample.thermal.material.uniforms.power.value=1
+    signal.beacon.position.set(0,0,6)
+    signal.wave.position.set(0,0,2)
+    effects.pulse.position.set(0,1,2)
+    effects.marks.count=effects.trails.count=effects.cases.count=1
+    const target=this.grade.world
+    renderer.setRenderTarget(target)
+    renderer.setScissorTest(true)
+    renderer.setScissor(0,0,8,8)
+    renderer.render(this.scene,this.camera)
+    for(const weapon of [1,2,3,0]){
+      vm.update(0,{weapon,ads:1,shot:.01,ammo:p.ammo})
+      renderer.render(vm.scene,vm.camera)
+    }
+    renderer.setScissorTest(false)
+    renderer.setRenderTarget(null)
+    effects.reset()
+    sample.thermal.frustumCulled=true
+    sample.thermal.visible=signal.wave.visible=signal.beacon.visible=false
+    this.sync(sim,0)
+  }
   createUnit(variant){
     const unit=createSentinel(variant)
+    unit.thermal=thermalLayer(unit)
+    unit.motion={}
     this.scene.add(unit.root)
     unit.root.visible=false
     unit.pose={muzzle:new T.Vector3(),chest:new T.Vector3(),head:new T.Vector3()}
@@ -121,7 +200,16 @@ export class Graphics {
     this.scale=1
     this.setLevel(target)
   }
+  configureFiltering(){
+    const light=this.slow&&this.quality<0
+    for(const tex of this.worldTextures){
+      tex.userData.authoredAnisotropy??=tex.anisotropy
+      const target=Math.min(light?2:4,tex.userData.authoredAnisotropy)
+      if(tex.anisotropy!==target){tex.anisotropy=target;tex.needsUpdate=true}
+    }
+  }
   setLevel(level){
+    this.configureFiltering()
     if(level!==this.level){
       this.level=level
       this.grade.dispose()
@@ -141,13 +229,14 @@ export class Graphics {
     const width=Math.max(1,window.innerWidth),height=Math.max(1,window.innerHeight)
     const ratio=width/height
     const pixels=pixelBudget(this.level,this.slow,this.quality<0)
-    const scale=Math.min(Math.max(1,devicePixelRatio),Math.sqrt(pixels/(width*height)))*this.scale
+    const scale=Math.min(Math.min(window.devicePixelRatio,1.5),Math.sqrt(pixels/(width*height)))
     const w=Math.max(2,2*Math.round(width*scale*.5)),h=Math.max(2,2*Math.round(height*scale*.5))
-    this.renderer.setSize(w,h,false)
+    if(this.canvas.width!==w||this.canvas.height!==h)this.renderer.setSize(w,h,false)
     this.camera.aspect=ratio
     this.camera.updateProjectionMatrix()
     this.vm.resize(ratio)
-    this.grade.resize(w,h)
+    this.grade.resize(w,h,this.scale)
+    this.canvas.dataset.sceneWidth=this.grade.width
   }
   adaptive(dt){
     if(this.settings.quality>=0)return
@@ -161,13 +250,35 @@ export class Graphics {
     const [level,scale]=adjustQuality(this.level,this.scale,rate,this.slow)
     if(level===this.level&&scale===this.scale)return
     this.scale=scale
-    this.setLevel(level)
+    if(level!==this.level)this.setLevel(level)
+    else{
+      this.grade.setScale(scale)
+      this.canvas.dataset.sceneWidth=this.grade.width
+    }
+  }
+  cullFog(storm){
+    // Three's exp2 fog uses projected depth, not radial distance. Only drop
+    // complete batches when even their nearest corner receives >99.8% fog.
+    const hiddenAt=storm>.2?2.55/this.scene.fog.density:Infinity
+    const m=this.camera.matrixWorldInverse.elements
+    const x=-m[2],y=-m[6],z=-m[10],d=-m[14]
+    this.fogDepth=hiddenAt
+    // Bounding spheres of long walls overlap the frustum well after the
+    // buildings go off screen. Check tighter world-space bounds as well.
+    const volume=this.viewVolume.setFromProjectionMatrix(
+      this.viewProjection.multiplyMatrices(this.camera.projectionMatrix,this.camera.matrixWorldInverse))
+    const all=this.sun.shadow.needsUpdate
+    for(const mesh of this.outpostChunks){
+      const b=mesh.geometry.boundingBox
+      const nearest=x*(x>0?b.min.x:b.max.x)+y*(y>0?b.min.y:b.max.y)+z*(z>0?b.min.z:b.max.z)+d
+      mesh.visible=all||nearest<hiddenAt&&volume.intersectsBox(b)
+    }
   }
   sync(sim,dt){
     const {camera,vm,world,settings,fx}=this, p=sim.player
-    const t=sim.time, motion=settings.motion
+    const t=sim.time, motion=settings.motion, storm=this.signal.update(sim)
     const fall=p.death>=0?clamp(p.death*1.65):0
-    const head=eye(p)
+    const head=this.eye.set(p.x,p.y+playerHeight(p),p.z)
     const walk=p.move*(1.-p.ads*.79)*(1.-p.slide)*motion
     const damage=Math.exp(-p.hurt*3.6), rush=p.sprint
     const roll=Math.cos(p.bob)*walk*.005
@@ -179,22 +290,34 @@ export class Graphics {
     camera.rotation.set(p.pitch+p.kick+Math.sin(t*69)*trauma+fall*.23,
       p.yaw+p.kickYaw+Math.cos(t*58)*trauma,roll-lean+p.slide*.04*motion-fall*.62,'YXZ')
     const fov=2*Math.atan(Math.tan(T.MathUtils.degToRad(settings.fov*.5))*(16/9)/Math.min(16/9,Math.max(1.1,camera.aspect)))
-    camera.fov=T.MathUtils.radToDeg(fov)*(1.-p.ads*.385)+rush*5.2*motion+p.slide*3.5*motion
+    camera.fov=T.MathUtils.radToDeg(fov)*(1.-p.ads*gun(p).zoom)+rush*5.2*motion+p.slide*3.5*motion
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld()
+    this.cullFog(storm)
     this.shade=damp(this.shade,sunlit(world,head)?0:1,14,dt)
     sunRay.copy(camera.position).addScaledVector(sunDirection,87).project(camera)
     fx.sun.set(sunRay.x*.5+.5,sunRay.y*.5+.5)
-    fx.glare=damp(fx.glare,sunRay.z<1&&Math.abs(sunRay.x)<1.24&&Math.abs(sunRay.y)<1.35?1-this.shade:0,12,dt)
+    fx.glare=damp(fx.glare,sunRay.z<1&&Math.abs(sunRay.x)<1.24&&Math.abs(sunRay.y)<1.35?(1-this.shade)*(1-storm):0,12,dt)
     fx.time=t; fx.damage=damage; fx.stress=clamp(1-p.health/45)
     fx.pulse=Math.exp(-Math.max(0,t-sim.pulseTime)*6)+.54*clamp(p.stun*2.8)
     fx.grain=settings.grain?1:0
-    vm.update(dt,{...p,time:t,move:p.move*mix(.4,1,motion),shade:this.shade,
-      equip:Math.max(0,p.equip-fall*1.35),swayX:p.swayX*motion,swayY:p.swayY*motion})
-    this.snow(t,this.canvas.height)
+    const view=this.weaponState
+    view.time=t;view.move=p.move*mix(.4,1,motion);view.shade=this.shade
+    view.equip=Math.max(0,p.equip-fall*1.35)
+    view.swayX=p.swayX*motion;view.swayY=p.swayY*motion
+    view.ads=p.ads;view.sprint=p.sprint;view.crouch=p.crouch;view.reload=p.reload
+    view.shot=p.shot;view.bob=p.bob;view.jump=p.jump;view.ammo=p.ammo
+    view.yaw=p.yaw;view.pitch=p.pitch;view.slide=p.slide
+    view.weapon=p.weapon;view.draw=p.draw;view.strike=p.strike
+    vm.update(dt,view)
+    this.snow(t,this.grade.height,storm)
     this.airlift.update(dt,sim)
     this.world.update?.(dt,t)
     for(const [e,actor] of this.units)if(!sim.enemies.includes(e))this.recycle(e,actor)
+    const viewMatrix=camera.matrixWorldInverse.elements,projection=camera.projectionMatrix.elements
+    const scaleX=projection[0],scaleY=projection[5]
+    const padX=1.9*Math.sqrt(1+scaleX*scaleX),padY=1.9*Math.sqrt(1+scaleY*scaleY)
+    const pixels=this.grade.height*scaleY*.95
     for(const e of sim.enemies) {
       let actor=this.units.get(e)
       if(!actor){
@@ -205,15 +328,39 @@ export class Graphics {
         e.shade=0
       }
       const sink=e.death>2.32?clamp((e.death-2.32)/.65)*.81:0
+      const cx=viewMatrix[0]*e.x+viewMatrix[4]*(e.y+.88)+viewMatrix[8]*e.z+viewMatrix[12]
+      const cy=viewMatrix[1]*e.x+viewMatrix[5]*(e.y+.88)+viewMatrix[9]*e.z+viewMatrix[13]
+      const depth=-(viewMatrix[2]*e.x+viewMatrix[6]*(e.y+.88)+viewMatrix[10]*e.z+viewMatrix[14])
+      const thermal=p.thermal>0&&p.death<0&&e.death<0&&e.team!==p.team
+      const occluded=depth>this.fogDepth+1.55
+      actor.root.visible=depth> -2&&(!occluded||thermal)
+        &&Math.abs(cx*scaleX)<depth+padX&&Math.abs(cy*scaleY)<depth+padY
+      if(!actor.root.visible){
+        actor.pose.head.set(e.x,e.y+playerHeight(e),e.z)
+        actor.pose.muzzle.set(e.x-.42*Math.sin(e.yaw),e.y+playerHeight(e)-.23,e.z-.42*Math.cos(e.yaw))
+        actor.pose.chest.set(e.x,e.y+1.13,e.z)
+        continue
+      }
+      actor.thermal.geometry=actor.detail(pixels/Math.max(.01,depth))
+      actor.mesh.visible=!occluded
       if(actor.friendly!==(e.team===p.team))actor.setFriendly(e.team===p.team)
+      actor.thermal.visible=thermal
+      if(actor.thermal.visible)actor.thermal.material.uniforms.power.value=clamp(p.thermal*4)
       actor.root.position.set(e.x,e.y-sink,e.z)
       const yaw=actor.root.rotation.y=e.yaw+Math.PI
       const speed=Math.max(.1,Math.hypot(e.vx,e.vz))
       e.time=t
-      e.shade=damp(e.shade,sunlit(world,{x:e.x,y:1.05,z:e.z})?0:1,18,dt)
-      actor.update(dt,{...e,alert:1,aim:e.pitch,hit:e.hitReact,
-        strafe:(e.vx*Math.cos(yaw)-e.vz*Math.sin(yaw))/speed,
-        forward:(e.vx*Math.sin(yaw)+e.vz*Math.cos(yaw))/speed})
+      e.shade=damp(e.shade,sunlit(world,this.lightProbe.set(e.x,e.y+1.05,e.z))?0:1,18,dt)
+      const pose=actor.motion
+      pose.hiddenInFog=occluded;pose.small=depth*51>pixels
+      pose.time=t;pose.shade=e.shade;pose.alert=1;pose.aim=e.pitch;pose.hit=e.hitReact
+      pose.strafe=(e.vx*Math.cos(yaw)-e.vz*Math.sin(yaw))/speed
+      pose.forward=(e.vx*Math.sin(yaw)+e.vz*Math.cos(yaw))/speed
+      pose.y=e.y;pose.phase=e.phase;pose.move=e.move;pose.slide=e.slide;pose.bot=e.bot
+      pose.shot=e.shot;pose.ads=e.ads;pose.reload=e.reload;pose.death=e.death
+      pose.sprint=e.sprint;pose.crouch=e.crouch;pose.stun=e.stun;pose.jump=e.jump
+      pose.shield=e.shield;pose.grounded=e.grounded;pose.landing=e.landing
+      actor.update(dt,pose)
       actor.root.updateMatrixWorld(true)
       for(const key of ['head','chest','muzzle'])actor.pose[key].setFromMatrixPosition(actor[key].matrixWorld)
     }
@@ -222,7 +369,7 @@ export class Graphics {
       this.reactive.event(event.type==='remoteFire'?{...event,type:'fire'}:event)
     }
     this.reactive.update(dt,sim)
-    this.effects.update(sim,dt,this.canvas.height,this.level)
+    this.effects.update(sim,dt,this.grade.height,this.level)
   }
   draw(vm=true){
     this.grade.render(this.scene,this.camera,vm?this.vm:null,this.fx)

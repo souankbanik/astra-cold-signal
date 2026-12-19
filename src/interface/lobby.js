@@ -14,7 +14,10 @@ export class Lobby {
       $('network').value='direct'
       $('network').querySelector('[value=server]').textContent='Server (5 min)'
     }
-    if(standalone){
+    const local=/^(localhost|127\.0\.0\.1|\[::1\]|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname)
+    const staticHost=!roomServer&&(location.hostname.endsWith('.opengame.io')||location.hostname.endsWith('.opengameusercontent.com'))
+    if(!local&&!roomServer)$('network').value='direct'
+    if(standalone||staticHost){
       $('network').value='direct'
       $('transport').hidden=true
     }
@@ -92,6 +95,10 @@ export class Lobby {
     const code=normalizeCode($('join-code').value)
     if(!host&&!VALID_CODE.test(code)){this.note(CODE_ERROR);return}
     const direct=host?$('network').value==='direct':code.startsWith('P')
+    if(navigator.onLine===false&&(direct||roomServer||location.protocol==='file:')){
+      this.note('Offline. Reconnect for Private Rooms or play Solo.')
+      return
+    }
     const name=cleanName($('callsign').value)
     this.settings.name=name
     remember(this.settings)
@@ -115,6 +122,11 @@ export class Lobby {
     const previous=this.room
     this.room=m
     this.swapFrom=null
+    if(m.phase==='loading'&&previous?.phase==='results'&&m.me!==m.host){
+      this.launched=false
+      this.actions.cancel()
+      this.actions.show('network')
+    }
     if(m.phase==='lobby'){
       if(previous && previous.phase!=='lobby'){
         this.actions.cancel();this.actions.show('network')
@@ -133,7 +145,7 @@ export class Lobby {
       const wait=m.seats.filter(s=>s&&!s.bot&&!s.ready).map(s=>s.name)
       $('loading-tip').textContent=wait.length?'Waiting for '+wait.join(', '):'All players ready.'
     }
-    if(m.phase==='loading'&&this.launched && !previous?.late && previous?.phase==='lobby')this.actions.deploy()
+    if(m.phase==='loading'&&this.launched && !previous?.late && (previous?.phase==='lobby'||previous?.phase==='results'))this.actions.deploy()
   }
   launch(e){
     const room=this.room

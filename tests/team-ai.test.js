@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { createLayout } from '../src/outpost/layout.js'
 import { createPlayer, updatePlayer } from '../src/game/player.js'
 import { botControls } from '../src/game/team-ai.js'
+import {sites,newSignal} from '../src/game/signal.js'
 import { Navigation } from '../src/game/navigation.js'
 import { angle, seededRandom, range } from '../src/game/math.js'
 import { freeAt } from '../src/game/collision.js'
@@ -116,4 +117,39 @@ test('Patrol controls stay normalized and use multiple lanes deterministically',
     return players
   }
   assert.deepEqual(sample(),sample())
+})
+
+test('uninterrupted target acquisition uses measured bursts and tactical rests',()=>{
+  for(const level of [0,1,2]){
+    const p=actor(0,0,0,26),foe=actor(1,1,0,15),sim=setup([p,foe],level)
+    const periods=[]
+    let start=0,prior=false
+    for(let i=0;i<720;i++){
+      sim.time=i*dt
+      const {fire}=botControls(sim,p,dt)
+      if(prior!==fire){
+        if(start)periods.push({fire:prior,duration:(i-start)*dt})
+        start=i;prior=fire
+      }
+    }
+    assert.ok(periods.length>=9)
+    for(const {fire,duration} of periods){
+      const [lo,hi]=fire?[.5,1.1]:[.4,.9]
+      assert.ok(duration>=lo-1e-6&&duration<=hi+dt+1e-6,JSON.stringify({level,fire,duration}))
+    }
+  }
+})
+
+test('a bot holding an empty relay does not try to escape a stationary position',()=>{
+  for(const [site,{x,z}] of sites.entries()){
+    const runner=actor(0,0,x,z)
+    const sim=setup([runner],1,571)
+    sim.signal={...newSignal(),wave:1,end:25,site}
+    for(let i=0;i<240;i++){
+      sim.time=i*dt
+      const cmd=botControls(sim,runner,dt)
+      assert.equal(cmd.jump,false)
+      assert.equal(Math.hypot(cmd.x,cmd.forward),0)
+    }
+  }
 })

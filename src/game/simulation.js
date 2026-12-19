@@ -4,6 +4,8 @@ import { botControls } from './team-ai.js'
 import { Navigation } from './navigation.js'
 import { sight, resolve, rayScene, normalAt, capsule, freeAt } from './collision.js'
 import { TICK, COUNTDOWN, TIME_LIMIT, RESPAWN, emptyStats, rulesets, seatsFor, settingsFor } from './rules.js'
+import { gun,damageAt,validPrimary } from './weapons.js'
+import { newSignal,tickSignal,SCAN } from './signal.js'
 import { present } from './events.js'
 export {TICK, rulesets, comms} from './rules.js'
 
@@ -22,7 +24,7 @@ export function navigationFor(world){
 export function makeFighter(seat,size){
   const start=fresh(seat.id%size,seat.team)
   return {
-    ...createPlayer(start),...seat,variant:seat.id%2,
+    ...seat,...createPlayer(start,seat.primary),variant:seat.id%2,
     stats:emptyStats(),life:1,death:-1,shield:0,respawn:0,stun:0,hitReact:99,
     streak:0,phase:0,attacker:'',yaw:seat.team?Math.PI:0,pitch:.042,
     touches:new Map(),ack:0,
@@ -42,7 +44,7 @@ export class Simulation {
     this.online=!!options.online
     this.roomCode=options.code??null
     this.random=seededRandom(options.seed??Math.floor(Math.random()*2147483647))
-    const seats=seatsFor(size,options.humans??[{id:0,name:options.name||'Rook'}])
+    const seats=seatsFor(size,options.humans??[{id:0,primary:options.primary,name:options.name||'Rook'}])
     this.players=seats.map(seat=>makeFighter(seat,size))
     this.player=this.players[options.localId??0]
     this.enemies=this.players.filter(p=>p!==this.player)
@@ -50,6 +52,7 @@ export class Simulation {
     this.events=[]
     this.stream=[]
     this.score=[0,0]
+    this.signal=newSignal()
     this.time=0;this.frame=0
     this.countdown=COUNTDOWN
     this.remaining=TIME_LIMIT
@@ -91,7 +94,8 @@ export class Simulation {
     const nearest=this.players.filter(e=>e.team!==p.team && e.death<0)
       .sort((a,b)=>range(where,a)-range(where,b))[0]
     const yaw=nearest?Math.atan2(where.x-nearest.x,where.z-nearest.z):Math.atan2(where.x,where.z)
-    Object.assign(p,createPlayer(where),{
+    Object.assign(p,createPlayer(where,p.primary),{
+      boost:p.boost,scanStorm:p.scanStorm,
       life:p.life+1,death:-1,shield:1.65,stun:0,respawn:0,hitReact:99,streak:0,
       phase:0,attacker:'',touches:new Map(),yaw,pitch:0,ack:0,
     })
@@ -102,7 +106,7 @@ export class Simulation {
     const p=this.players[seat.id]
     if(!p||p.team!==seat.team)throw Error('Invalid replacement')
     for(const other of this.players)other.touches.delete(seat.id)
-    Object.assign(p,seat,{stats:emptyStats()})
+    Object.assign(p,seat,{primary:validPrimary(seat.primary),stats:emptyStats(),scanStorm:0})
     this.startLife(p,this.selectSpawn(p))
     if(p===this.player)this.stats=p.stats
   }
@@ -137,12 +141,11 @@ export class Simulation {
     victim.health=0;victim.attacker=killer.name
     victim.stats.deaths++
     victim.vx=victim.vz=0
-    victim.aim=0
+    victim.aim=victim.ads=victim.firing=victim.thermal=0
     killer.combo++;killer.comboTime=3.55
     killer.streak++
     stats.kills++
     stats.combo=Math.max(stats.combo,killer.streak)
-    if(critical)stats.critical++
     const count=++this.score[killer.team]
     for(const [id,time] of victim.touches){
       if(id===killer.id||this.time-time>6)continue
@@ -189,25 +192,45 @@ export class Simulation {
       }
     }
     const point=at(origin,d,distance)
-    this.emit('fire',{origin,d,point},p)
+    this.emit('fire',{origin,d,point,weapon:p.weapon},p)
     if(target){
-      const q=target,amount=critical?98:33
       p.stats.hits++
-      p.stats.damage+=Math.min(q.health,amount)
-      q.health=Math.max(0,q.health-amount)
-      q.hurt=0;q.hitReact=0
-      q.impactDir=Math.atan2(origin.x-q.x,q.z-origin.z)
-      q.touches.set(p.id,this.time)
-      p.hit=0;p.critical=critical;p.frag=q.health===0;p.deal=amount
-      this.emit('impact',{point,kind:'unit',critical,kill:p.frag},p)
-      this.emit('hit',{to:p.id,critical,kill:p.frag},p)
-      this.emit('damage',{point:origin,to:q.id},q)
-      if(p.frag)this.eliminate(p,q,critical)
+      this.damage(p,target,origin,point,damageAt(gun(p),critical,distance),critical)
     }else if(wall.box||wall.ground){
       this.emit('impact',{point,kind:wall.box?.surface??'snow',normal:normalAt(point,wall.box)},p)
     }
   }
+  melee(p){
+    const origin=eye(p)
+    let best=2.12, victim, point
+    for(const q of this.players){
+      if(q.team===p.team||q.death>=0||q.shield>0)continue
+      const body=eye(q)
+      body.y-=.31
+      const dx=body.x-origin.x,dz=body.z-origin.z
+      const d=Math.hypot(dx,dz,body.y-origin.y)
+      if(d>best||-dx*Math.sin(p.yaw)-dz*Math.cos(p.yaw)<Math.hypot(dx,dz)*.56)continue
+      if(!sight(this.world,origin,body))continue
+      victim=q;point=body;best=d
+    }
+    if(victim)this.damage(p,victim,origin,point,100,false,true)
+  }
+  damage(p,q,origin,point,amount,critical,melee=false){
+    p.stats.damage+=Math.min(q.health,amount)
+    if(critical)p.stats.critical++
+    q.health=Math.max(0,q.health-amount)
+    q.hurt=0;q.hitReact=0
+    q.impactDir=Math.atan2(origin.x-q.x,q.z-origin.z)
+    q.touches.set(p.id,this.time)
+    p.hit=0;p.critical=critical;p.frag=q.health===0;p.deal=amount
+    this.emit('impact',{point,kind:'unit',melee,critical,kill:p.frag},p)
+    this.emit('hit',{to:p.id,critical,melee,kill:p.frag},p)
+    this.emit('damage',{point:origin,to:q.id,dir:q.impactDir},q)
+    if(p.frag)this.eliminate(p,q,critical)
+  }
   overload(p) {
+    p.thermal=SCAN
+    p.scanStorm=this.signal.wave
     p.pulse=COOLDOWN
     p.shield=0
     let count=0
@@ -240,6 +263,13 @@ export class Simulation {
       this.current=p
       p.hitReact+=TICK
       if(p.death>=0){
+        const choice=Array.isArray(controls)?controls[p.id]:p===this.player?controls:null
+        if(!p.bot&&choice&&(choice.life==null||choice.life===p.life)){
+          if(choice.load1)p.primary=0
+          if(choice.load2)p.primary=1
+          if(choice.load3)p.primary=2
+        }
+        p.boost=p.boost>TICK+1e-7?p.boost-TICK:0
         p.death+=TICK;p.shot+=TICK;p.hurt+=TICK
         p.respawn=Math.max(0,RESPAWN-p.death)
         if(p.respawn<1e-6)this.startLife(p,this.selectSpawn(p))
@@ -262,6 +292,7 @@ export class Simulation {
       if(this.winner!==null)break
     }
     this.current=null
+    if(this.winner===null)tickSignal(this)
     if(this.online) {
       this.history.push(this.players.map(({x,y,z,crouch,slide,yaw,life,death})=>({x,y,z,crouch,slide,yaw,life,death})))
       if(this.history.length>12)this.history.shift()

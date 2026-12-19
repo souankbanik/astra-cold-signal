@@ -8,7 +8,7 @@ import { Mixer } from './audio/mixer.js'
 import { Input } from './game/input.js'
 import { Simulation,TICK } from './game/simulation.js'
 import { RemoteMatch } from './net/remote.js'
-import { normalizeCode,VALID_CODE } from './net/protocol.js'
+import { EDGES, normalizeCode,VALID_CODE } from './net/protocol.js'
 
 const settings=preferences()
 const sound=new Mixer(settings)
@@ -121,8 +121,14 @@ async function init(){
 }
 async function deploy(e,online=false){
   if(!online&&state==='summary'&&lobby.room){
-    cancel();show('network')
-    if(lobby.room.host===lobby.room.me&&lobby.room.phase==='results')lobby.connection.send({type:'return'})
+    cancel()
+    if(lobby.room.host===lobby.room.me&&lobby.room.phase==='results'){
+      prime(e)
+      lobby.launched=true
+      lobby.connection.send({type:'rematch'})
+      return
+    }
+    show('network')
     lobby.view()
     return
   }
@@ -136,16 +142,16 @@ async function deploy(e,online=false){
     if(ticket!==version)return
     gfx.configure();gfx.resize();gfx.reset()
     hud.clear();hud.reset()
-    const start=new Simulation(world,{difficulty:settings.difficulty,name:settings.name,seed})
+    const start=new Simulation(world,{difficulty:settings.difficulty,name:settings.name,primary:settings.primary,seed})
     setProgress(.96,settings,lobby.room)
-    gfx.sync(start,TICK);gfx.draw()
+    gfx.sync(start,TICK);gfx.warmUp(start);gfx.draw()
     setProgress(1,settings,lobby.room)
     await frameWait();await frameWait()
     if(ticket!==version)return
     if(online){
       $('loading-text').textContent='Waiting for players'
       $('loading-tip').textContent='Room '+lobby.room.code+'  /  The countdown starts when everyone has entered.'
-      lobby.connection.send({type:'loaded',round:lobby.room.round})
+      lobby.connection.send({type:'loaded',primary:settings.primary,round:lobby.room.round})
     }else{
       sim=start
       playNow()
@@ -163,7 +169,7 @@ function play(dt){
       while(accumulator>=TICK){
         sim.tick(held)
         accumulator-=TICK
-        held.pressed=held.pulse=held.reload=held.jump=held.duckPressed=false
+        for(const key of EDGES)held[key]=false
       }
     }
   }else{
@@ -187,6 +193,7 @@ function play(dt){
     show('ending')
   }
   if(state==='ending' && sim.endTime>=3){
+    sim.isHost=!!lobby.room&&lobby.room.me===lobby.room.host
     recordRun(settings,sim)
     show('summary')
   }

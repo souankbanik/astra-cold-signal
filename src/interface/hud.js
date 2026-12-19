@@ -1,6 +1,8 @@
 import { Vector3 } from 'three'
 import { clamp, PI2 } from '../game/math.js'
 import { COOLDOWN, displayedCharge, playerHeight } from '../game/player.js'
+import { gun, weapons, SIDEARM } from '../game/weapons.js'
+import { DURATION, HOLD, inZone, objective, stormStrength } from '../game/signal.js'
 import { TEAMS } from '../game/rules.js'
 import { sight } from '../game/collision.js'
 import { clock, format } from './menu.js'
@@ -8,6 +10,16 @@ import { clock, format } from './menu.js'
 const white='#f4f7f5', muted='#c1cfd5', amber='#ffc983', cyan='#79ebfb', red='#ff7967'
 const navy='#071620', title='"Barlow Condensed",sans-serif', mono='"IBM Plex Mono",monospace'
 const teamNames=TEAMS.map(team=>team.toUpperCase())
+// Group the lit and empty segments into two reusable paths. A blurred
+// shadow per individual round otherwise costs up to 36 passes every frame.
+const magazineTicks=weapons.map(({mag})=>{
+  const tick=105/mag
+  return Array.from({length:mag+1},(_,ammo)=>{
+    const full=new Path2D(),empty=new Path2D()
+    for(let i=0;i<mag;i++)(i<ammo?full:empty).rect(-104+i*tick,-6,tick-1,5)
+    return {full,empty}
+  })
+})
 const rad=Math.PI/180
 const dirs=['N','NE','E','SE','S','SW','W','NW']
 const project=new Vector3()
@@ -119,6 +131,7 @@ export class Hud {
   reset(){
     this.awards=[]
     this.feed=[]
+    this.arcs=Array.from({length:4},()=>({t:-10,dir:0}))
     this.medal=null
     this.msg=null
     this.fps=0;this.n=0;this.elapsed=0
@@ -128,6 +141,7 @@ export class Hud {
     this.canvas.width=Math.round(w*dpr)
     this.canvas.height=Math.round(h*dpr)
     const f=Math.max(.72,Math.min(w/1280,h/792))
+    this.scale=f
     this.w=w/f;this.h=h/f
     this.small=this.h<690
     this.portrait=this.w<this.h
@@ -147,10 +161,18 @@ export class Hud {
       this.feed.unshift({...e,t})
       this.feed.length=Math.min(4,this.feed.length)
       if((e.combo>=2||e.critical)&&e.killer===this.localId)this.medal={...e,t}
+    }else if(e.type==='damage'){
+      let slot=this.arcs[0]
+      for(const a of this.arcs){
+        if(Math.cos(e.dir-a.dir)>.94&&t-a.t<1){slot=a;break}
+        if(a.t<slot.t)slot=a
+      }
+      slot.t=t;slot.dir=e.dir
     }else if(e.type==='pulse'){
       this.msg={t,text:e.count?e.count+' DISRUPTED':'PULSE FIRED'}
     }else if(e.type==='spawn'){
       this.msg=null
+      for(const a of this.arcs)a.t=-10
     }
   }
   radar(sim,camera) {
@@ -170,6 +192,12 @@ export class Hud {
     c.rotate(p.yaw)
     c.scale(m,m)
     c.drawImage(this.map,-36-p.x,-36-p.z,72,72)
+    const target=objective(sim)
+    if(target){
+      const tx=target.x-p.x,tz=target.z-p.z
+      ring(c,tx,tz,3.1,0,PI2,cyan,.38)
+      ring(c,tx,tz,1.4+Math.sin(sim.time*6)*.35,0,PI2,white,.48)
+    }
     c.restore()
     const sweep=(sim.time%2.6)/2.6
     c.globalAlpha=.25*(1-sweep)
@@ -179,12 +207,21 @@ export class Hud {
     cone.addColorStop(0,'#b6eff44a');cone.addColorStop(1,'#b6eff407')
     const field=camera?Math.tan(camera.fov*rad/2)*camera.aspect:1.16
     polygon(c,[[0,0],[-r*field,-r],[r*field,-r]],cone)
+    const storm=stormStrength(sim)
+    if(storm>.02){
+      c.globalAlpha=storm*(p.thermal?.14:.34)
+      const phase=Math.floor(sim.time*16)
+      for(let i=0;i<23;i++){
+        inset(c,i%4?'#b7edff':'#050b18',((i*77+phase*111)%size)-r-25,((phase*29+i*i*13)%size)-r,33+(i*79)%83,i%6?.75:2.6)
+      }
+      c.globalAlpha=1
+    }
     const cos=Math.cos(p.yaw),sin=Math.sin(p.yaw)
     for(const e of sim.players){
       if(e.id===p.id||e.death>=0)continue
       const ally=e.team===p.team
       const dx=e.x-p.x,dz=e.z-p.z
-      if(!ally&&e.shot>1.28&&!e.stun)continue
+      if(!ally&&!p.thermal&&e.shot>1.28&&!e.stun)continue
       const u=(dx*cos-dz*sin)*m,v=(dx*sin+dz*cos)*m
       const radius=Math.max(Math.abs(u),Math.abs(v))
       const edge=radius>r-7,scale=edge?(r-7)/radius:1
@@ -198,7 +235,7 @@ export class Hud {
         polygon(c,[[0,-6],[5,5],[0,2.5],[-5,5]],cyan)
         c.strokeStyle='#062731';c.lineWidth=1;c.stroke()
       }else{
-        polygon(c,[[0,-5],[5,0],[0,5],[-5,0]],'#ff5843')
+        polygon(c,[[0,-5],[5,0],[0,5],[-5,0]],p.thermal?'#ffaf42':'#ff5843')
         c.strokeStyle='#35150e';c.lineWidth=1;c.stroke()
         if(e.stun>0)ring(c,0,0,7,0,PI2,cyan,1.35)
         if(e.shot<.53){
@@ -262,6 +299,7 @@ export class Hud {
     code(c,clock(Math.ceil(Math.max(0,sim.remaining))),0,-8,short?16:20,sim.remaining<31?red:white,'center',.56,center*2-6)
     text(c,'GOAL '+sim.goal,0,10,short?12:13,muted,'center',1.25,center*2-6,600)
     this.scoreBottom=y+h/2
+    this.scoreMid=mid
     c.restore()
   }
   feedList(sim){
@@ -270,7 +308,7 @@ export class Hud {
     const crowded=w<1020
     const y0=touch||crowded?Math.max(this.scoreBottom+5,(.03*innerHeight+45)*this.h/innerHeight):pad
     const right=w-pad
-    const maxRows=small||narrow?2:4
+    const maxRows=w<1150&&(sim.player.thermal||sim.signal?.end>sim.time||sim.player.boost)?0:small||narrow?2:4
     const size=small||narrow?15:16.5
     const lim=Math.min(narrow?109:128,(w-2*pad-this.mapSize-61)/2)
     const row=small?23:26
@@ -330,7 +368,7 @@ export class Hud {
       c.globalAlpha=(visible?.97:.55)*clamp(midDistance/82,.36,1)
       outlined(c)
       polygon(c,[[-6,-8],[0,-4],[6,-8],[6,-4],[0,.7],[-6,-4]],cyan)
-      if(visible&&midDistance>56){
+      if(visible&&midDistance>56&&!objective(sim)){
         const name=e.name
         font(c,15,title,600,.25)
         const len=Math.min(122,c.measureText(name).width+13)
@@ -347,6 +385,112 @@ export class Hud {
     }
   }
 
+  signal(sim,camera){
+    const {c,w,h,scoreBottom,scoreMid}=this,p=sim.player,s=sim.signal
+    const left=s?s.end-sim.time:0,target=objective(sim)
+    const storm=left>0
+    if(!storm&&!p.thermal&&!p.boost)return
+    const top=scoreBottom+7
+    const span=Math.min(412,2*(Math.min(scoreMid-this.mapSize-this.pad-8,w-scoreMid-this.pad)))
+    const compact=span<298||h<520
+    const wide=span>=355
+    const lockColor='#ff9d38'
+    const hot=p.thermal>0
+    const ready=storm&&!p.pulse&&p.scanStorm!==s.wave
+    const alarm=left>DURATION-3.6
+    const own=s?.holding===p.team,inside=target&&inZone(p,target)
+    const occupied=target&&s.holding>=0
+    const tone=target?(s.contested?amber:occupied&&!own?red:cyan):storm&&s.owner!==p.team?red:cyan
+    let y=top
+    c.save()
+    if(storm||p.boost){
+      const countdown=Math.ceil(storm?left:p.boost)
+      const secured=storm&&s.owner>=0
+      let status=secured?(s.owner===p.team?'RELAY SECURED   +3':'ENEMY RELAY   +3'):storm?'WHITEOUT':'SIGNAL OVERCLOCK'
+      if(target){
+        const action=s.contested?'CONTESTED':occupied?(own?'CAPTURING':'LOSING'):'HOLD  4s'
+        status=(compact?'':(alarm?'': 'WHITEOUT   /   ')+target.name.toUpperCase()+'   /   ')+action
+      }
+      const panelH=compact?23:26
+      if(alarm){
+        const heading='COLD SIGNAL WHITEOUT'
+        const note='SENSORS DISRUPTED'
+        if(!wide){
+          badge(c,heading,scoreMid,y+11,white,15,span)
+          y+=23
+        }
+        badge(c,(wide?heading+'  —  ':'')+note,scoreMid,y+12,cyan,wide?17:14,span)
+        y+=wide?28:24
+      }
+      const line=Math.min(span,compact?272:336)
+      const x=scoreMid-line*.5
+      inset(c,'#041520e6',x,y,line,panelH)
+      inset(c,tone,x,y,3,panelH)
+      text(c,status,x+10,y+panelH/2-1,compact?14:16,tone,'left',1.08,line-56,600)
+      code(c,countdown+'s',x+line-9,y+panelH/2,13,white,'right',0)
+      y+=panelH
+      if(target){
+        inset(c,'#113344e8',x,y,line,3)
+        inset(c,tone,x,y,line*clamp(s.progress/HOLD),3)
+        y+=5
+      }
+    }
+    if(hot||p.boost&&storm||ready){
+      let label=hot?'THERMAL    '+p.thermal.toFixed(1)+'s':ready?'PULSE READY — THERMAL SCAN':''
+      if(ready&&!hot&&!compact)label=(this.input.touchMode?'':this.input.padPrevious.length?'LB   /   ':'Q   /   ')+label
+      if(p.boost&&storm&&(!compact||!label))label+=(label?'   ·   ':'')+'OVERCLOCK   '+Math.ceil(p.boost)+'s'
+      badge(c,label,scoreMid,y+13,hot?lockColor:white,14,Math.min(span,Math.ceil(label.length*8.2)+22))
+      y+=27
+    }
+    if(camera&&hot){
+      c.save()
+      c.globalAlpha=clamp(p.thermal*4)
+      outlined(c)
+      for(const e of sim.players){
+        if(e.death>=0||e.team===p.team)continue
+        project.set(e.x,e.y+playerHeight(e)+.34,e.z).project(camera)
+        if(project.z<0||project.z>1||Math.abs(project.x)>.98||Math.abs(project.y)>.92)continue
+        const tx=(1+project.x)*w*.5,ty=(1-project.y)*h*.5
+        if(ty<y+12&&Math.abs(tx-scoreMid)<span*.5+10||ty<this.mapBottom+18&&tx<this.mapSize+this.pad+12)continue
+        const r=6+Math.sin(sim.time*8)*.9
+        c.save()
+        c.translate(tx,ty)
+        polygon(c,[[0,-r],[r,0],[0,r],[-r,0],[0,-r]],lockColor,2.3)
+        inset(c,'#fff6ce',-1.3,-1.3,2.6,2.6)
+        c.restore()
+      }
+      c.restore()
+    }
+    if(camera&&target){
+      const dx=target.x-p.x,dz=target.z-p.z
+      const angle=Math.atan2(dx,-dz)+p.yaw
+      const distance=Math.round(Math.hypot(dx,dz))
+      project.set(target.x,2.9,target.z).project(camera)
+      const off=project.z<0||project.z>1||Math.abs(project.x)>.91
+      const side=Math.sin(angle)<0?-1:1
+      let mx=off?w*.5+side*(w*.5-53):clamp((1+project.x)*w*.5,58,w-58)
+      let my=off?h*.44:clamp((1-project.y)*h*.5,y+26,h-121)
+      if(mx<this.pad+this.mapSize+65)my=Math.max(my,this.mapBottom+38)
+      if(Math.abs(mx-w*.5)<94&&Math.abs(my-h*.5)<99)my=Math.max(y+20,h*.5-115)
+      if(inside||Math.abs(mx-w*.5)<100&&Math.abs(my-h*.5)<79){
+        mx=w*.5;my=Math.min(h-100,h*.5+122)
+      }
+      const label=inside?(s.contested?'CONTESTED':'HOLD  '+(HOLD-s.progress).toFixed(1)+'s'):distance+' M'
+      c.translate(mx,my)
+      if(!inside){
+        c.save()
+        if(off)c.rotate(side*Math.PI*.5)
+        const r=11
+        polygon(c,[[0,-r],[r,0],[0,r],[-r,0]],navy)
+        polygon(c,[[0,-r],[r,0],[0,r],[-r,0],[0,-r]],tone,2)
+        polygon(c,[[-4,3],[0,-4],[4,3]],tone)
+        c.restore()
+      }
+      badge(c,label,0,inside?0:25,tone,15,inside?130:62)
+    }
+    c.restore()
+  }
+
   vitals(sim) {
     const {c,w,h,pad,small,narrow}=this,p=sim.player
     const compact=small||narrow,bottom=h-pad
@@ -359,11 +503,13 @@ export class Hud {
     crest(c,p.team,cyan,pad+15,bottom-36,30)
     text(c,p.name,pad+38,bottom-37,compact?16:18,white,'left',.78,hpWidth-76)
     text(c,Math.ceil(p.health),pad+hpWidth,bottom-37,22,hp,'right')
-    for(let i=0;i<5;i++){
-      const x=pad+i*(hpWidth+3)/5,sz=(hpWidth+3)/5-3
-      inset(c,'#b4c2c34a',x,bottom-17,sz,7)
-      inset(c,hp,x,bottom-17,sz*clamp(p.health/20-i),7)
-    }
+    const segment=(hpWidth+3)/5
+    c.beginPath()
+    for(let i=0;i<5;i++)c.rect(pad+i*segment,bottom-17,segment-3,7)
+    c.fillStyle='#b4c2c34a';c.fill()
+    c.beginPath()
+    for(let i=0;i<5;i++)c.rect(pad+i*segment,bottom-17,(segment-3)*clamp(p.health/20-i),7)
+    c.fillStyle=hp;c.fill()
     if(p.shield>0.001){
       c.save()
       c.translate(pad+9,bottom-70)
@@ -373,13 +519,19 @@ export class Hud {
       code(c,(Math.ceil(p.shield*10)*.1).toFixed(1)+'s',99,0,12,white)
       c.restore()
     }
-    const right=w-pad,ammo=displayedCharge(p.ammo,p.reload)
-    code(c,'ARC–7',right,bottom-51,12,white,'right',.7)
-    text(c,String(ammo).padStart(2,'0'),right-49,bottom-34,compact?47:58,ammo<7?amber:white,'right',.5)
+    const weapon=gun(p),right=w-pad,ammo=displayedCharge(p.ammo,p.reload,weapon.mag)
+    const low=ammo<=Math.ceil(weapon.mag*.2)
+    code(c,weapon.name.toUpperCase(),right,bottom-62,12,p.boost?cyan:white,'right',.7,117)
+    text(c,String(ammo).padStart(2,'0'),right-49,bottom-34,compact?47:58,low?amber:white,'right',.5)
     inset(c,'#cedeecaa',right-44,bottom-50,1.5,36)
     font(c,28,'Arial',500,0)
     c.fillStyle=white;c.fillText('∞',right-4,bottom-26)
-    for(let i=0;i<30;i++)inset(c,i<ammo?(ammo<7?amber:white):'#dff1f745',right-104+i*3.5,bottom-6,2.3,5)
+    const ticks=(magazineTicks[p.weapon]??magazineTicks[0])[clamp(ammo,0,weapon.mag)]
+    c.save()
+    c.translate(right,bottom)
+    c.fillStyle='#dff1f745';c.fill(ticks.empty)
+    c.fillStyle=low?amber:white;c.fill(ticks.full)
+    c.restore()
     const qx=right-(compact?144:175),qy=bottom-32
     const ready=p.pulse<=0
     c.translate(qx,qy)
@@ -400,39 +552,57 @@ export class Hud {
     outlined(c)
     c.globalAlpha=clamp(1.-p.ads*1.36)*clamp(p.equip*2)*(p.reload?.34:1)
     if(p.sprint<.85) {
-      for(let i=0;i<4;i++){
-        inset(c,white,space,-.875,6.5,1.75)
-        c.rotate(Math.PI/2)
+      for(let pass=0;pass<2;pass++){
+        c.beginPath()
+        for(let i=0;i<4;i++){
+          if(pass)c.rect(space,-1.03,7.5,2.06)
+          else c.rect(space-.7,-1.82,9.1,3.64)
+          c.rotate(Math.PI/2)
+        }
+        c.fillStyle=pass?white:'#06121dbb';c.fill()
       }
     }
-    c.fillStyle=white;c.beginPath();c.arc(0,0,1.74,0,PI2);c.fill()
+    c.fillStyle=white;c.beginPath();c.arc(0,0,2,0,PI2);c.fill()
+    c.strokeStyle='#041022ad';c.lineWidth=1;c.stroke()
     if(p.hit<.27){
-      c.globalAlpha=clamp((.27-p.hit)/.13)
-      const d=p.frag?10:7
+      c.globalAlpha=clamp((.27-p.hit)/.12)
+      const burst=this.settings.motion*6*Math.exp(-p.hit*23)
+      const d=(p.frag?11:p.critical?9:6)+burst
+      const color=p.frag?'#ffce5e':p.critical?'#ff3158':white
+      const len=p.frag?13:p.critical?10:7
       c.rotate(Math.PI/4)
       for(let i=0;i<4;i++){
-        inset(c,p.frag?'#ff4c39':p.critical?amber:white,d,-1.35,p.frag?11:7,2.7)
+        inset(c,color,d,-1.5,len,3)
+        if(p.critical&&p.frag)inset(c,'#ff3257',d+len+2,-1.5,4,3)
         c.rotate(Math.PI/2)
       }
       c.rotate(-Math.PI/4)
     }
     c.globalAlpha=1
-    if(p.hurt<1.16){
-      const a=p.impactDir+p.yaw-Math.PI*.5
-      c.globalAlpha=clamp(1.16-p.hurt)
-      ring(c,0,0,85,a-.36,a+.36,'#ff4836',4)
-      ring(c,0,0,80,a-.18,a+.18,'#ffb49e',1.9)
-      c.globalAlpha=1
+    for(const arc of this.arcs){
+      const age=sim.time-arc.t
+      if(age>=1.1||age<0)continue
+      const a=arc.dir+p.yaw-Math.PI*.5,r=83+6*clamp(1-age*6)*this.settings.motion
+      c.globalAlpha=clamp((1.1-age)*1.6)
+      ring(c,0,0,r,a-.34,a+.34,'#ff2c34',4.8)
+      ring(c,0,0,r-4,a-.14,a+.14,'#ffb49e',1.9)
     }
+    c.globalAlpha=1
     if(p.reload>0){
       const y=57
       inset(c,'#162732ba',-47,y,94,3)
       inset(c,cyan,-47,y,p.reload*94,3)
-      text(c,'RECHARGING',0,y+17,13.5,white,'center',1.1,150,600)
-    }else if(p.ammo<8&&!this.input.touchMode)badge(c,(this.input.padPrevious.length?'X':'R')+'   RECHARGE',0,67,amber,14,115)
+      text(c,'RELOADING',0,y+17,13.5,white,'center',1.1,150,600)
+    }else if(p.ammo<=Math.ceil(gun(p).mag*.2)&&!this.input.touchMode&&!p.strike&&!p.draw){
+      badge(c,(this.input.padPrevious.length?'X':'R')+'   RELOAD',0,67,amber,14,97)
+    }
+    if(p.ammo===0&&p.reserve&&!p.draw&&!p.strike&&!this.input.touchMode){
+      const button=this.input.padPrevious.length?'Y':p.weapon===SIDEARM?'1':'2'
+      badge(c,button+'   SWAP     /     '+(this.input.padPrevious.length?'RB':'F')+'   MELEE',0,95,white,13,144)
+    }
     if(p.stun>.001){
       badge(c,'DISRUPTED    '+(Math.ceil(p.stun*10)/10).toFixed(1)+'s',0,-69,amber,16)
-    }else if(this.msg&&sim.time-this.msg.t<1.25){
+    }else if(this.msg&&this.msg.text!=='PULSE FIRED'&&sim.time-this.msg.t<1.25){
       c.globalAlpha=clamp((1.25-(sim.time-this.msg.t))*3)
       badge(c,this.msg.text,0,-68,cyan,15)
     }
@@ -448,7 +618,7 @@ export class Hud {
   }
   medalFlash(sim){
     const {medal:m,w,h,c}=this
-    if(!m||m.killer!==sim.player.id)return
+    if(!m||m.killer!==sim.player.id||sim.player.thermal||sim.signal?.end>sim.time||sim.player.boost)return
     const age=sim.time-m.t
     if(age<0||age>1.85)return
     const x=w*.5,y=Math.min(h*.5-127,this.scoreBottom+(this.narrow&&!this.small?112:61))
@@ -543,6 +713,14 @@ export class Hud {
     inset(c,'#9da8ad5e',-94,10,188,3)
     inset(c,cyan,-94,10,188*clamp(1-time/r),3)
     text(c,'RESPAWNING IN '+Math.ceil(time),0,32,16,white,'center',1.25)
+    const span=Math.min(390,w-34),step=span/3
+    const keys=this.input.padPrevious.length?['←','↓','→']:['1','2','3']
+    for(let i=0;i<3;i++){
+      const picked=p.primary===i,x=(i-1)*step
+      inset(c,picked?cyan:'#04121def',x-step/2+1,54,step-2,40)
+      text(c,(this.input.touchMode?'':keys[i]+'   ')+weapons[i].name,x,73,16,picked?navy:white,'center',.65,step-11)
+    }
+    this.input.choice={x:(w-span)*.5*this.scale,y:(h*.564+54)*this.scale,w:span*this.scale,h:40*this.scale}
     c.restore()
   }
   result(sim){
@@ -651,6 +829,8 @@ export class Hud {
   render(sim,camera,dt) {
     if(!this.canvas.width)return
     this.clear()
+    this.input.choice=null
+    this.input.touch.classList.toggle('respawning',sim.player.death>=0)
     this.localId=sim.player.id
     if(sim.time>.67&&dt<=.2){this.n++;this.elapsed+=dt}
     if(this.elapsed>=.54){this.fps=Math.round(this.n/this.elapsed);this.n=0;this.elapsed=0}
@@ -670,6 +850,7 @@ export class Hud {
     else if(sim.player.death>=0)this.respawn(sim)
     else{
       this.friends(sim,camera)
+      this.signal(sim,camera)
       this.vitals(sim)
       this.reticle(sim)
       this.medalFlash(sim)
@@ -680,7 +861,7 @@ export class Hud {
     if(this.input.dragMode&&!this.input.touchMode){
       const blocked=this.input.lockDenied
       badge(this.c,blocked?'CLICK TO RETRY MOUSE LOCK':'CLICK TO LOCK MOUSE',this.w*.5,this.h*.195,white,16,238)
-      if(blocked)badge(this.c,'ALLOW POINTER LOCK   /   OR DRAG + F TO FIRE',this.w*.5,this.h*.195+28,muted,12,292)
+      if(blocked)badge(this.c,'ALLOW POINTER LOCK   /   OR DRAG + G TO FIRE',this.w*.5,this.h*.195+28,muted,12,292)
     }
   }
 }

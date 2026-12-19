@@ -4,7 +4,7 @@ export function initialLevel(quality,slow){
 }
 
 export function pixelBudget(level,slow,automatic){
-  if(!level&&slow&&automatic)return 515000
+  if(!level&&slow&&automatic)return 415000
   return [795000,1450000,2370000,3690000][level]
 }
 
@@ -13,7 +13,7 @@ export function pixelBudget(level,slow,automatic){
 export function adjustQuality(level,scale,rate,slow){
   if(rate<49&&level>0)return [rate<32?0:level-1,1]
   const floor=slow?.82:.67
-  if(rate<49&&scale>floor)return [level,Math.max(floor,scale*(rate<36?.82:.91))]
+  if(rate<54&&scale>floor)return [level,Math.max(floor,scale*(rate<36?.82:.91))]
   if(rate>58&&scale<1)return [level,Math.min(1,scale+.04)]
   return [level,scale]
 }

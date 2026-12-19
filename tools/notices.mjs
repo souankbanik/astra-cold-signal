@@ -4,7 +4,8 @@ Third-party materials and software
 
 Kestrel Ridge and its actors, aircraft, interface, original level and effects are authored for this game.
 The title art and two alpine backdrops were generated with the built-in OpenAI image tool.
-The original score and effects are synthesized locally. Radio performances are generated
+ElevenLabs Sound Effects v2 supplied Whiteout wind, snow steps and rifle reload foley.
+The score and remaining effects are synthesized locally. Radio performances are generated
 with Kokoro-82M (bf_emma) and processed with the project's own field-radio effects.
 https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX
 Direct rooms use PeerJS for connection signaling. https://peerjs.com/

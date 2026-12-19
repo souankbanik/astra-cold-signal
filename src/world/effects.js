@@ -47,8 +47,17 @@ function marksTexture(){
 export class Effects {
   constructor(scene) {
 
-    this.bits=[]
-    this.lines=[]
+    this.bits=Array.from({length:384},()=>({p:new T.Vector3(),vel:new T.Vector3(),time:0,life:0,tint:0,dust:false,flash:false,size:0}))
+    this.lines=Array.from({length:48},()=>({start:new T.Vector3(),end:new T.Vector3(),t:0,tint:0}))
+    this.arcStart=new T.Vector3()
+    // Spent ferrules tumble away from the ejection port. All transforms and
+    // ballistic state stay resident, including at overclocked SMG cadence.
+    this.shells=Array.from({length:18},()=>({pos:new T.Vector3(),v:new T.Vector3(),spin:0,age:1}))
+    this.cases=new T.InstancedMesh(new T.CylinderGeometry(.007,.008,.035,8),
+      new T.MeshStandardMaterial({color:0xe3ad5b,metalness:.73,roughness:.28}),this.shells.length)
+    this.cases.frustumCulled=false
+    this.cases.instanceMatrix.setUsage(T.DynamicDrawUsage)
+    scene.add(this.cases)
     this.time=0
     const hazy=new T.BufferGeometry()
     this.coords=new T.BufferAttribute(new Float32Array(512*3),3).setUsage(T.DynamicDrawUsage)
@@ -79,7 +88,7 @@ export class Effects {
     scene.add(this.light)
     this.cursor=0
     this.pulse=new T.Mesh(new T.SphereGeometry(1,44,24),new T.ShaderMaterial({
-      transparent:true,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending,
+      transparent:true,depthWrite:false,side:T.DoubleSide,forceSinglePass:true,blending:T.AdditiveBlending,
       uniforms:{fade:{value:0}},
       vertexShader:/* glsl */`
         varying vec3 v,n;
@@ -101,7 +110,12 @@ export class Effects {
     this.reset()
   }
   reset(){
-    this.bits.length=0;this.lines.length=0;this.marks.count=0;this.cursor=0
+    this.nextBit=this.nextLine=this.nextShell=0
+    this.cases.count=0
+    for(const shell of this.shells)shell.age=1
+    for(const bit of this.bits)bit.life=0
+    for(const line of this.lines)line.t=1
+    this.marks.count=0;this.cursor=0
     this.trails.count=0
     this.spots.geometry.setDrawRange(0,0)
     this.pulse.visible=false
@@ -141,35 +155,47 @@ export class Effects {
     this.marks.count=Math.min(90,this.marks.count+1)
     this.marks.instanceMatrix.needsUpdate=true
   }
+  line(start,end,tint=0){
+    const line=this.lines[this.nextLine++%this.lines.length]
+    line.start.copy(start);line.end.copy(end);line.t=0;line.tint=tint
+  }
+  particle(point,tint,life,size,dust=false,flash=false){
+    const bit=this.bits[this.nextBit++%this.bits.length]
+    bit.p.copy(point);bit.time=0;bit.life=life;bit.tint=tint;bit.size=size
+    bit.dust=dust;bit.flash=flash
+    return bit.vel
+  }
   impact(e) {
     const unit=e.kind==='unit', soft=e.kind==='snow'
     const tint=unit?0xff6426:soft?0xe9f7ff:0xffb153
-    const point=new T.Vector3().copy(e.point)
+    const point=e.point
     const power=e.kill?2.25:1
     if(!unit)this.mark(e)
     for(let i=0;i<(soft?7:13)*power;i++){
-      const vel=new T.Vector3(rad(3.7),rad(3.2)+2.4,rad(3.7))
+      const vel=this.particle(point,tint,.14+rand(.38)*power,soft?.25+rand(.18):.045+rand(.062),soft||i%4===0)
+      vel.set(rad(3.7),rad(3.2)+2.4,rad(3.7))
+      if(soft)vel.multiplyScalar(.43)
       if(e.normal)vel.addScaledVector(e.normal,2)
-      const life=.14+rand(.38)*power
-      this.bits.push({p:point.clone(),vel,time:0,life,tint,dust:soft||i%4===0,size:soft?.14:.045+rand(.062)})
     }
-    this.bits.push({p:point,vel:new T.Vector3(),life:.185,time:0,tint,flash:true,size:.88*power})
-    if(this.bits.length>365)this.bits.splice(0,this.bits.length-365)
+    this.particle(point,tint,.185,.88*power,false,true)
   }
   event(e,vm,camera,sim){
     if(e.type==='remoteFire'){
       const origin=sim.players[e.actor]?.pose?.muzzle||e.origin
-      this.lines.push({start:new T.Vector3().copy(origin),end:new T.Vector3().copy(e.point),t:0,tint:e.friendly?0x46caff:0xff4627})
+      this.line(origin,e.point,e.friendly?0x46caff:0xff4627)
     }
     if(e.type==='pulse')this.pulse.position.copy(e.point)
     if(e.type==='impact')this.impact(e)
     if(e.type==='fire'){
       vm.camera.updateMatrixWorld()
       vm.muzzle.getWorldPosition(a).project(vm.camera)
-      const start=new T.Vector3(a.x,a.y,0).unproject(camera).sub(camera.position).normalize()
+      const start=b.set(a.x,a.y,0).unproject(camera).sub(camera.position).normalize()
         .multiplyScalar(.84).add(camera.position)
-      const end=new T.Vector3().copy(e.point)
-      this.lines.push({start,end,t:0})
+      this.line(start,e.point)
+      const shell=this.shells[this.nextShell++%this.shells.length]
+      shell.age=0;shell.spin=rad(26)+28
+      shell.pos.set(.16-sim.player.ads*.1,-.114,-.44).applyQuaternion(camera.quaternion).add(camera.position)
+      shell.v.set(1.72+rad(.28),1.65+rad(.43),-.25+rad(.34)).applyQuaternion(camera.quaternion)
     }
   }
   update(sim,dt,height,level) {
@@ -189,7 +215,7 @@ export class Effects {
     }
     for(let i=this.bits.length-1;i>=0;i--){
       const bit=this.bits[i],{p,vel,tint}=bit
-      if(bit.time>bit.life){this.bits.splice(i,1);continue}
+      if(bit.time>=bit.life)continue
       const f=1-bit.time/bit.life
       if(!bit.flash){
         vel.y-=dt*12.6
@@ -207,14 +233,14 @@ export class Effects {
     for(let i=this.lines.length-1;i>=0;i--){
       const line=this.lines[i]
       const f=1-line.t/.064
-      if(f<=0){this.lines.splice(i,1);continue}
+      if(f<=0)continue
       b.lerpVectors(line.start,line.end,(1-f)*.96)
       this.cast(b,line.end,line.tint||0x94e8ff,line.tint?.022:.014,1.55*f)
       line.t+=dt
     }
     for(const e of sim.enemies)if(e.death<0 && e.pose){
       if(e.stun>0){
-        const start=new T.Vector3(e.x+.35,1.2,e.z)
+        const start=this.arcStart.set(e.x+.35,1.2,e.z)
         for(let k=0;k<10;k++){
           const t=k*PI2/9+sim.time*3.1
           b.set(e.x+Math.cos(t)*.37,.5+e.stun*.19+rad(.25),e.z+Math.sin(t)*.37)
@@ -228,10 +254,26 @@ export class Effects {
         this.glow(e.pose.muzzle,.68,e.team===p.team?0x52cdff:0xff673a,3.3*(1-e.shot/.116))
       }
     }
-    this.trails.instanceMatrix.needsUpdate=true
-    if(this.trails.instanceColor)this.trails.instanceColor.needsUpdate=true
+    this.cases.count=0
+    for(const shell of this.shells){
+      if(shell.age>.76)continue
+      shell.age+=dt
+      shell.v.y-=9.81*dt
+      shell.pos.addScaledVector(shell.v,dt)
+      if(shell.pos.y<.025){shell.pos.y=.025;shell.v.y=Math.abs(shell.v.y)*.28;shell.spin*=.66}
+      tmp.position.copy(shell.pos)
+      tmp.rotation.set(shell.age*shell.spin,.7,shell.age*34)
+      tmp.scale.setScalar(clamp((.76-shell.age)*12))
+      tmp.updateMatrix()
+      this.cases.setMatrixAt(this.cases.count++,tmp.matrix)
+    }
+    if(this.cases.count)this.cases.instanceMatrix.needsUpdate=true
+    if(this.trails.count){
+      this.trails.instanceMatrix.needsUpdate=true
+      this.trails.instanceColor.needsUpdate=true
+    }
     this.spots.geometry.setDrawRange(0,this.count)
-    this.coords.needsUpdate=this.colors.needsUpdate=this.sizes.needsUpdate=true
+    if(this.count)this.coords.needsUpdate=this.colors.needsUpdate=this.sizes.needsUpdate=true
     this.spots.material.uniforms.height.value=height
   }
 }

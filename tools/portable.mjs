@@ -3,6 +3,7 @@
  * worker, filesystem requests, an install or a running server. The document
  * owns all Blob URLs, so unloading it also releases its content.
  */
+import {deliveryFile} from './delivery-textures.mjs'
 import { build } from 'vite'
 import {readFile,writeFile,readdir,mkdir} from 'node:fs/promises'
 import {join,extname,relative} from 'node:path'
@@ -22,7 +23,7 @@ if(output.filter(o=>o.type==='chunk').length!==1)throw Error('Expected a single 
 const js=output.find(o=>o.type==='chunk').code
 const css=loaded('.css').source
 let html=String(loaded('index.html').source)
-html=html.replace(/<script[^>]*\bsrc=[^>]*><\/script>/gi,'').replace(/<link[^>]*\brel="(?:stylesheet|preload|modulepreload|icon)"[^>]*>/gi,'')
+html=html.replace(/<script[^>]*\bsrc=[^>]*><\/script>/gi,'').replace(/<link[^>]*\brel="(?:stylesheet|preload|modulepreload|icon|manifest)"[^>]*>/gi,'')
 const typeMap={'.webp':'image/webp','.png':'image/png','.jpg':'image/jpeg','.ogg':'audio/ogg','.mesh':'application/octet-stream','.bin':'application/octet-stream','.svg':'image/svg+xml'}
 const assets={}
 const dir=join(root,'public')
@@ -31,7 +32,8 @@ for(const file of await readdir(dir,{recursive:true,withFileTypes:true})){
   const ext=extname(full).toLowerCase()
   if(!file.isFile()||!(ext in typeMap))continue
   const key='/'+relative(dir,full).split('\\').join('/')
-  assets[key]=[typeMap[ext],(await readFile(full)).toString('base64')]
+  if(key.startsWith('/night/'))continue
+  assets[key]=[typeMap[ext],(await deliveryFile(key.slice(1))).toString('base64')]
 }
 function dataUri(name){
  const [type,b64]=assets[name]

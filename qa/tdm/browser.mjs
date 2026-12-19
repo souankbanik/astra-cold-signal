@@ -5,7 +5,7 @@ import {resolve} from 'node:path'
 const stand=process.argv.includes('portable')
 const direct=stand||process.argv.includes('direct')
 const size=Number(process.argv[2]||4)
-const url=stand?pathToFileURL(resolve('release/ASTRA - Cold Signal.html')).href:'http://127.0.0.1:5173/?review'
+const url=stand?pathToFileURL(resolve('release/ASTRA - Cold Signal.html')).href:(process.env.ASTRA_URL||'http://127.0.0.1:5173')+'/?review'
 const b=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true,args:['--disable-background-timer-throttling','--disable-renderer-backgrounding']})
 const errors=[]
 const pages=[]

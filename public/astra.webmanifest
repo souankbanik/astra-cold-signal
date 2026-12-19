@@ -1,9 +1,9 @@
 {
   "name": "ASTRA — Cold Signal",
   "short_name": "ASTRA",
-  "start_url": "/",
+  "start_url": "./",
   "display": "fullscreen",
   "theme_color": "#08161c",
   "background_color": "#08151c",
-  "icons": [{"src":"/art/mark.svg","sizes":"any","type":"image/svg+xml"}]
+  "icons": [{"src":"./art/mark.svg","sizes":"any","type":"image/svg+xml"}]
 }

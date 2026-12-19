@@ -80,7 +80,7 @@ export function createContactShadow(root) {
     const rest=(state.death??-1)>1.52
     spent+=dt
     const stable=abs(oldYaw-yaw)<.018 && abs(oldLight-direct)<.04 && abs(oldHeight-height)<.03
-    if(stable && (spent<.032 || (rest&&frozen))) return
+    if(stable && (spent<(state.small?.08:.032) || (rest&&frozen))) return
     oldYaw=yaw
     oldHeight=height
     oldLight=direct

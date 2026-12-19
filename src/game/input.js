@@ -1,7 +1,7 @@
 import { clamp } from './math.js'
 import { look } from './player.js'
 
-const keys = new Set(['KeyW','KeyS','KeyA','KeyD','KeyC','KeyQ','KeyF','KeyR','KeyP','KeyX',
+const keys = new Set(['KeyW','KeyS','KeyA','KeyD','KeyC','KeyQ','KeyE','KeyV','KeyG','Digit1','Digit2','Digit3','KeyF','KeyR','KeyP','KeyX',
   'ArrowUp','ArrowDown','ArrowRight','ArrowLeft','ShiftLeft','ShiftRight','Space','ControlLeft','ControlRight'])
 function stick(x,y,dz=.15) {
   const d=Math.hypot(x,y)
@@ -47,14 +47,26 @@ export class Input {
       e.preventDefault()
       if(e.repeat || this.keys.has(e.code))return
       this.keys.add(e.code)
-      if(e.code==='KeyQ')this.edge.pulse=true
+      if(e.code==='KeyQ'||e.code==='KeyE')this.edge.pulse=true
       if(e.code==='KeyR')this.edge.reload=true
       if(e.code==='Space')this.edge.jump=true
-      if(e.code==='KeyF')this.edge.pressed=true
+      if(e.code==='KeyG')this.edge.pressed=true
+      if(e.code==='KeyV'||e.code==='KeyF')this.edge.melee=true
+      if(e.code==='Digit1')this.edge.primary=this.edge.load1=true
+      if(e.code==='Digit2')this.edge.secondary=this.edge.load2=true
+      if(e.code==='Digit3')this.edge.load3=true
       if(e.code==='KeyX')this.aimToggle=!this.aimToggle
       if(e.code==='KeyC'||e.code.startsWith('Control'))this.edge.duckPressed=true
     }
     window.addEventListener('keydown',down)
+    let wheelAt=-Infinity
+    window.addEventListener('wheel',e=>{
+      if(!this.cb.active()||!e.deltaY||e.ctrlKey)return
+      e.preventDefault()
+      const now=performance.now()
+      if(now-wheelAt>180)this.edge.swap=true
+      wheelAt=now
+    },{passive:false})
     window.addEventListener('keyup',e=>{this.keys.delete(e.code);if(e.code==='Tab')this.scoreboard=false})
     window.addEventListener('blur',()=>{
       this.clear()
@@ -66,12 +78,7 @@ export class Input {
     document.addEventListener('pointerlockchange',()=>{
       if(document.pointerLockElement===canvas) {
         if(!this.cb.active()&&!this.cb.loading()) {this.release();return}
-        this.lockPending=false
-        this.lockDenied=false
-        this.dx=this.dy=0
-        this.dragMode=false
-        document.body.classList.remove('free-look')
-        this.lastLock=performance.now()
+        this.locked()
       } else if(!this.touchMode){
         if(this.cb.loading())this.fallback()
         else if(this.cb.active()&&!this.dragMode&&!this.lockPending)this.cb.pause()
@@ -132,6 +139,14 @@ export class Input {
     if(this.touchMode)return
     this.requestLock()
   }
+  locked(){
+    this.lockPending=false
+    this.lockDenied=false
+    this.dx=this.dy=0
+    this.dragMode=false
+    document.body.classList.remove('free-look')
+    this.lastLock=performance.now()
+  }
   requestLock(){
     if(this.touchMode||document.pointerLockElement===this.canvas)return
     const serial=++this.lockSerial
@@ -142,7 +157,13 @@ export class Input {
     try{
       this.canvas.focus({preventScroll:true})
       const promise=this.canvas.requestPointerLock()
-      if(promise)promise.catch(failed)
+      // The lock can be released again before either change event is
+      // delivered. Record a successful request as soon as the promise settles.
+      if(promise)promise.then(()=>{
+        if(serial!==this.lockSerial||!this.lockPending)return
+        this.locked()
+        if(document.pointerLockElement!==this.canvas&&this.cb.active())this.cb.pause()
+      },failed)
       // Older browsers may return void and deliver no error event.
       setTimeout(failed,1500)
     }catch{failed()}
@@ -199,6 +220,11 @@ export class Input {
       if(tap(2))this.edge.reload=true
       if(tap(1))this.edge.duckPressed=true
       if(tap(4))this.edge.pulse=true
+      if(tap(5))this.edge.melee=true
+      if(tap(3))this.edge.swap=true
+      if(tap(14))this.edge.load1=true
+      if(tap(13))this.edge.load2=true
+      if(tap(15))this.edge.load3=true
       if(tap(9))this.cb.pause()
     }else if(!this.cb.loading()){
       const dialog=document.getElementById('drawer')
@@ -229,7 +255,7 @@ export class Input {
   }
   setupTouch(){
     this.touch.innerHTML='<div class="stick"><i></i></div>'
-    const names={pause:'Ⅱ',fire:'Fire',ads:'Aim',jump:'Jump',crouch:'Slide',pulse:'Pulse',reload:'Cell'}
+    const names={pause:'Ⅱ',fire:'Fire',ads:'Aim',jump:'Jump',crouch:'Slide',pulse:'Pulse',reload:'Load',melee:'Strike',swap:'Swap'}
     for(const [key,label] of Object.entries(names)){
       const button=document.createElement('button')
       button.dataset.touch=key;button.className='t-'+key;button.textContent=label
@@ -240,6 +266,11 @@ export class Input {
       if(!this.cb.active())return
       e.preventDefault()
       const key=e.target.dataset.touch
+      const box=this.choice
+      if(!this.scoreboard&&box&&e.clientX>=box.x&&e.clientX<box.x+box.w&&e.clientY>=box.y&&e.clientY<=box.y+box.h){
+        this.edge['load'+(1+Math.floor((e.clientX-box.x)*3/box.w))]=true
+        return
+      }
       const rect=this.cb.map()
       if(this.scoreboard||(!key&&rect&&e.clientX<=rect.x+rect.w&&e.clientY<=rect.y+rect.h)){
         const opening=!this.scoreboard
@@ -262,7 +293,7 @@ export class Input {
         if(key==='fire')this.edge.pressed=true
         if(key==='ads' && this.settings.aimToggle)this.aimToggle=!this.aimToggle
         if(key==='crouch')this.edge.duckPressed=true
-        if(['jump','pulse','reload'].includes(key))this.edge[key]=true
+        if(['jump','pulse','reload','swap','melee'].includes(key))this.edge[key]=true
       }
     })
     this.touch.addEventListener('pointermove',e=>{
@@ -309,7 +340,7 @@ export class Input {
       forward:clamp(key('KeyW')-key('KeyS')+pad.forward-this.touchPos.y,-1,1),
       crouch:keys.has('KeyC')||keys.has('ControlLeft')||keys.has('ControlRight')||pad.crouch||touch.includes('crouch'),
       run:keys.has('ShiftLeft')||keys.has('ShiftRight')||pad.run||this.touchPos.y<-.89,
-      fire:this.left||keys.has('KeyF')||pad.fire||touch.includes('fire'),
+      fire:this.left||keys.has('KeyG')||pad.fire||touch.includes('fire'),
       aim:this.right||this.aimToggle||pad.aim||(!this.settings.aimToggle&&touch.includes('ads'))
     }
     this.edge={}

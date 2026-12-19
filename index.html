@@ -66,11 +66,12 @@
           <span class="sub">Cold Signal</span>
         </h1>
         <div class="actions">
-          <div class="tdm-heading">Team Deathmatch</div>
+          <div class="tdm-heading">Team Deathmatch <span id="kit-name"></span></div>
           <div class="solo-line"><button id="deploy" class="primary"><svg><use href="#play"/></svg><span>Solo <small>4v4 AI</small></span></button>
-          <button id="difficulty" class="cycle" aria-label="Bot difficulty"><span id="level-label">Operator</span><svg class="nav-cue"><use href="#next"/></svg></button></div>
+          <button id="difficulty" class="cycle" aria-label="Bot difficulty"><span class="bot-label"><small>Difficulty</small><span id="level-label">Operator</span></span><svg class="nav-cue"><use href="#next"/></svg></button></div>
           <button id="multi" class="multi"><svg><use href="#mission"/></svg> Multiplayer <small>Private rooms</small><svg><use href="#next"/></svg></button>
           <div class="aux">
+            <button data-dialog="operator"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 4h18v9l-9 7-9-7zm3 3v5l6 4.5 6-4.5V7h-3v4l-3 2-3-2V7z"/></svg><span>Operator</span></button>
             <button data-dialog="controls"><svg><use href="#keys"/></svg><span>Controls</span></button>
             <button data-dialog="settings"><svg><use href="#gear"/></svg><span>Settings</span></button>
             <button data-dialog="records"><svg><use href="#record"/></svg><span>Records</span></button>
@@ -122,10 +123,10 @@
     </section>
     <section id="summary" class="panel" hidden>
       <div class="eyebrow" id="debrief"></div>
-      <h2 id="result"></h2>
+      <h2 id="result"></h2><div id="rank"></div>
       <div id="breakdown"></div>
       <button id="retry" class="primary"><svg><use href="#play"/></svg><span>Play again</span><kbd>Enter</kbd></button>
-      <div class="stack"><button id="return">Main menu</button></div>
+      <div class="stack"><button data-dialog="operator">Operator</button><button id="return">Main menu</button></div>
     </section>
     <section id="loading" aria-live="polite" hidden>
       <div class="loader-title"><svg><use href="#logo"/></svg><span id="loading-text">Connecting</span></div>

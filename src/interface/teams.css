@@ -91,3 +91,15 @@ button.team-row.mine:hover{color:#a82b09}
   #net-tip{margin-bottom:.6em}
   .join-line{margin-top:.7em;padding-top:.65em}
 }
+
+.tdm-heading #kit-name{font:500 max(11px,.78em) var(--mono);letter-spacing:.085em;color:#aaeaf2;order:2}
+.solo-line .bot-label{display:grid;gap:.22em;text-align:left}
+.solo-line .bot-label small{font-size:clamp(9px,.62em,12px);letter-spacing:.13em;color:#b9cbd5;text-transform:uppercase}
+@media(max-height:510px){
+  .solo-line .bot-label{gap:.085em}
+  .solo-line .bot-label small{font-size:8px}
+  #summary{width:min(94vw,690px);display:grid;grid-template-columns:1fr 1.25fr;gap:8px 5vw;align-items:center}
+  #summary #breakdown{grid-column:2;grid-row:1 / span 5;margin:0}
+  #summary h2,#summary #rank,#summary .stack{margin-block:0}
+  #summary .stack button{font-size:14px}
+}

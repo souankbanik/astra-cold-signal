@@ -58,7 +58,7 @@ test('private game server synchronizes 2, 4 and 8 separate WebSocket clients', {
       if(msg.type==='error')ws.failed=msg.message
     })
     await once(ws,'open')
-    ws.tx({protocol:1,...message})
+    ws.tx({protocol:PROTOCOL,...message})
     await until(()=>ws.room||ws.failed)
     return ws
   }

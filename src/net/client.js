@@ -1,6 +1,6 @@
 import {RoomHub} from './rooms.js'
 import {PROTOCOL,makeCode} from './protocol.js'
-const address=code=>'astra-cold-tdm-v1-'+code
+const address=code=>'astra-cold-tdm-v'+PROTOCOL+'-'+code
 export const roomServer=import.meta.env.VITE_ROOM_SERVER
 
 // Both transports carry the same rooms protocol. Direct games have a single

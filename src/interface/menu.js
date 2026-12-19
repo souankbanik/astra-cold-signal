@@ -1,3 +1,5 @@
+import {asset} from '../assets.js'
+import {weapons,validPrimary} from '../game/weapons.js'
 import {rulesets} from '../game/simulation.js'
 import {clamp, seededRandom} from '../game/math.js'
 
@@ -12,7 +14,7 @@ export const format=n=>Math.round(n).toLocaleString('en-US')
 export function accuracy(stats){return Math.round(stats.hits*100/Math.max(1,stats.shots))+'%'}
 const prefersLess=window.matchMedia('(prefers-reduced-motion: reduce)').matches
 const defaults = {
-  name:'Rook',difficulty:1,quality:-1,fov:66,sensitivity:1,motion:prefersLess?0:.83,
+  name:'Rook',primary:0,difficulty:1,quality:-1,fov:66,sensitivity:1,motion:prefersLess?0:.83,
   grain:true,subtitles:true,volume:.74,music:.6,voice:.84,muted:false,
   invert:false,aimToggle:matchMedia('(pointer:coarse)').matches,showFps:false,records:{},
 }
@@ -20,6 +22,7 @@ export function preferences(){
   const clean={...defaults,records:{}}
   try {
     const value=JSON.parse(localStorage.getItem(storageKey)||'{}')
+    clean.primary=validPrimary(value.primary)
     for(const key of Object.keys(defaults)) {
       if(typeof defaults[key]==='boolean' && typeof value[key]==='boolean')clean[key]=value[key]
     }
@@ -101,6 +104,7 @@ export function bindMenu(settings,actions) {
   const dialog=$('drawer'), container=$('dialog-content')
   const refresh=()=>{
     set('level-label',rulesets[settings.difficulty].name)
+    set('kit-name',weapons[settings.primary].name)
     $('deploy').title="4v4 with AI • First to 40"
     $('difficulty').title=rulesets[settings.difficulty].name+' · Click to change difficulty'
     icon('mute',settings.muted?'quiet':'spk')
@@ -233,13 +237,13 @@ export function bindMenu(settings,actions) {
   function controls(){
     section('Team Deathmatch')
     desc('Score one point for each opposing player eliminated. Reach the score limit or lead when the eight-minute timer expires. Ties are draws. You respawn after three seconds.')
-    desc('Solo gives you three AI teammates against four bots. Private 4v4 rooms fill vacant seats with bots. Duels and doubles need a full human roster.',true)
+    desc('Solo gives you three AI teammates against four bots. Private 4v4 rooms fill vacant seats with bots. Bots also fill open seats in duels and doubles.',true)
     const entries=[
       ['Move','W A S D','Left stick'],['Look','Mouse','Right stick'],
       ['Fire','LMB','RT'],['Aim','RMB','LT'],
-      ['Recharge','R','X'],['Sprint','Shift','LS'],
+      ['Reload','R','X'],['Melee','V / F','RB'],['Primary / sidearm','1 / 2 · wheel','Y'],['Respawn kit','1 / 2 / 3','← ↓ →'],['Sprint','Shift','LS'],
       ['Jump','Space','A'],['Crouch','C / Ctrl','B'],
-      ['Slide','Sprint + C','Sprint + B'],['Disruptor pulse','Q','LB'],
+      ['Slide','Sprint + C','Sprint + B'],['Thermal pulse','Q / E','LB'],
       ['Scoreboard','Tab','View'],['Menu','Esc / P','Menu']
     ]
     section(coarse?'Touch controls':'Keyboard / Controller')
@@ -251,8 +255,8 @@ export function bindMenu(settings,actions) {
       container.append(line)
     }
     section('Field notes')
-    desc('Cyan markers identify teammates. Red markers appear when opponents fire. A pulse disrupts nearby opponents in view. Firing or using a pulse ends spawn protection. Multiplayer continues while the menu is open.')
-    desc('Click the arena to recapture your mouse. If prompted, allow pointer lock. When capture is unavailable, drag or use the arrow keys to look and press F to fire.',true)
+    desc('Cyan markers identify teammates. Red markers appear when opponents fire. Pulse reveals enemies through cover for 4.5 seconds and disrupts nearby opponents in view. At 12 and 26 points, hold the cyan relay uncontested for four seconds. Earn three points, a fresh Pulse and ten seconds of faster fire and reloads. Attacking, using Pulse or entering a live relay ends spawn protection. Multiplayer continues while the menu is open.')
+    desc('Click the arena to recapture your mouse. If prompted, allow pointer lock. When capture is unavailable, drag or use the arrow keys to look and press G to fire.',true)
   }
   function options(){
     section('Gameplay')
@@ -287,7 +291,39 @@ export function bindMenu(settings,actions) {
     }
     desc('Completed matches are recorded in this browser.',true)
   }
-  const views={settings:options,records,controls}
+  function operator(){
+    section('Primary weapon')
+    const catalog=asset('/art/arsenal.webp')
+    function preview(node,id){
+      const art=node.querySelector('i')
+      art.style.backgroundImage='url("'+catalog+'")'
+      art.style.backgroundPosition='center '+(100*id/3)+'%'
+    }
+    for(const [id,w] of weapons.slice(0,3).entries()){
+      const button=document.createElement('button')
+      button.className='armory'
+      button.setAttribute('aria-pressed',String(settings.primary===id))
+      button.innerHTML=`<i aria-hidden="true"></i>
+        <span><b>${w.name}</b> ${w.role}<small>${w.description}</small>
+        <em>${w.mag} RDS &nbsp; / &nbsp; ${Math.round(60/w.interval)} RPM &nbsp; / &nbsp; ${w.damage} DMG</em></span>`
+      preview(button,id)
+      button.onclick=()=>{
+        change('primary',id)
+        for(const node of container.querySelectorAll('button.armory'))node.setAttribute('aria-pressed',String(node===button))
+      }
+      container.append(button)
+    }
+    section('Secondary  /  Sidearm')
+    const backup=document.createElement('div')
+    backup.className='armory backup'
+    backup.innerHTML='<i aria-hidden="true"></i><span><b>S–12</b> Pistol<small>Fast draw · 0.92 s reload</small><em>12 RDS &nbsp; / &nbsp; 364 RPM &nbsp; / &nbsp; 29 DMG</em></span>'
+    preview(backup,3)
+    container.append(backup)
+    desc(coarse?'Tap Swap to draw your sidearm. Tap Strike to interrupt a reload and hit a close enemy.':'Press 2 or scroll to draw. Press 1 to return to your primary. V or F strikes even during a reload.',true)
+    section('Field kit  /  Thermal pulse')
+    desc((coarse?'Tap Pulse':'Press Q or E')+' to reveal enemies for 4.5 s. During Whiteout, hold the cyan relay uncontested for 4 s to earn +3 and overclock your squad.')
+  }
+  const views={settings:options,records,controls,operator}
   function open(id){
     set('page-title',id)
     container.replaceChildren()
@@ -321,21 +357,27 @@ export function recordRun(settings,sim) {
   remember(settings)
   set('result',sim.status==='won'?'Victory':sim.status==='lost'?'Defeat':'Draw')
   set('debrief',(sim.online?key:'Solo 4v4')+' / Team Deathmatch')
+  const ranking=[...sim.players].sort((a,b)=>b.stats.score-a.stats.score||b.stats.kills-a.stats.kills||a.stats.deaths-b.stats.deaths||a.id-b.id)
+  const rank=ranking.indexOf(sim.player)+1
+  set('rank',(rank===1&&s.score>0?'★   MVP':'RANK  '+rank+' / '+ranking.length)+'   ·   '+format(s.score)+' PTS')
   $('breakdown').replaceChildren()
   for(const [label,text] of [
     ['Team score',sim.score[team]+' – '+sim.score[1-team]],
-    ['Your points',format(s.score)],['Eliminations / deaths / assists',s.kills+' / '+s.deaths+' / '+s.assists],
-    ['Best streak',s.combo],['Accuracy',accuracy(s)],['Match time',clock(480-sim.remaining)],
+    ['Kills / deaths / assists',s.kills+' / '+s.deaths+' / '+s.assists],
+    ['Headshots',s.critical],['Signals captured',s.signals],
+    ['Best streak / accuracy',s.combo+' / '+accuracy(s)],['Match time',clock(480-sim.remaining)],
   ]){
     const line=document.createElement('div')
     line.className='stat'
     line.innerHTML='<span>'+label+'</span><b>'+text+'</b>'
     $('breakdown').append(line)
   }
-  $('retry').querySelector('span').textContent=sim.online?'Return to room':'Play again'
+  $('retry').querySelector('span').textContent=sim.online&&sim.connection&&!sim.isHost?'Return to room':'Rematch'
 }
 export function setProgress(amount,settings,room){
   $('loading-line').firstElementChild.style.width=clamp(amount)*100+'%'
   set('loading-text',amount<.45?'Approaching Kestrel Ridge':amount<.9?'Preparing arena':'Team Deathmatch')
-  set('loading-tip',(room?.size??4)+'v'+(room?.size??4)+'  /  First to '+(room?.goal??40)+' points. Cyan markers identify teammates. Respawn in three seconds.')
+  set('loading-tip',(room?.size??4)+'v'+(room?.size??4)+'  /  First to '+(room?.goal??40)+' points. '+((room?.goal??40)>12?
+    'Whiteout at 12'+((room?.goal??40)>26?' and 26':'')+'. Hold the relay for 4 s to score +3.':
+    'Cyan markers identify teammates. Respawn in three seconds.'))
 }

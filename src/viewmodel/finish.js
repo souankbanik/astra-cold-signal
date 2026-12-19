@@ -89,18 +89,18 @@ async function material(kind, exposure) {
   return m
 }
 
-async function packageBytes() {
-  const response = await fetch(asset(root + 'arc7.mesh'))
-  if (!response.ok) throw new Error('ARC-7 mesh load failed (' + response.status + ')')
+async function packageBytes(file) {
+  const response = await fetch(asset(root + file + '.mesh'))
+  if (!response.ok) throw new Error(file + ' mesh load failed (' + response.status + ')')
   const bytes = new Uint8Array(await response.arrayBuffer())
   return bytes[0] === 31 && bytes[1] === 139 ? gunzipSync(bytes) : bytes
 }
 
 export async function loadModel(parts) {
   const exposure = { value: null }
-  const [bytes, cerakote, twill, leather, rime] = await Promise.all([
-    packageBytes(), material('cerakote', exposure), material('twill', exposure), material('leather', exposure),
-    new T.TextureLoader().loadAsync(root + 'rime.webp'),
+  const [bytes, cerakote, twill, leather, rime, arsenal] = await Promise.all([
+    packageBytes('arc7'), material('cerakote', exposure), material('twill', exposure), material('leather', exposure),
+    new T.TextureLoader().loadAsync(root + 'rime.webp'), packageBytes('arsenal'),
   ])
   rime.wrapS = rime.wrapT = T.RepeatWrapping
   rime.anisotropy = 4
@@ -109,6 +109,11 @@ export async function loadModel(parts) {
     cerakote, twill, leather,
     led: new T.MeshBasicMaterial({ name: 'ARC / lights', vertexColors: true }),
   }
+  const decals=unpack(bytes,parts,materials).concat(unpack(arsenal,parts,materials))
+  return { decals, materials }
+}
+
+function unpack(bytes,parts,materials){
   const headerLength = new DataView(bytes.buffer, bytes.byteOffset).getUint32(0, true)
   const { groups, decals } = JSON.parse(new TextDecoder().decode(bytes.subarray(4, headerLength + 4)))
   let offset = 4 + headerLength
@@ -143,5 +148,5 @@ export async function loadModel(parts) {
     mesh.name = part + ' / ' + kind
     parts[part].add(mesh)
   }
-  return { decals, materials }
+  return decals
 }

@@ -110,29 +110,32 @@ void main(){
 const film=/* glsl */`
 uniform sampler2D image, bloom;
 uniform vec2 px;
-uniform vec2 sunScreen;
+uniform vec2 sunScreen,region;
 uniform float t,aspect,damage,stress,glare,pulse,grain;
 varying vec2 vUv;
+// The world may only occupy the lower-left portion of the target. Clamp
+// the anti-aliasing taps to that region, including its last half texel.
+vec3 sceneSample(vec2 p){return texture2D(image,min(p,region-.5*px)).rgb;}
 float gray(vec3 a){return dot(a,vec3(.24,.64,.12));}
 float noise(vec2 p){return fract(52.982*fract(.06711*p.x+.005837*p.y));}
 void main(){
-  vec2 uv=vUv;
-  vec2 coord=uv-.5;
+  vec2 uv=vUv*region;
+  vec2 coord=vUv-.5;
   float dist2=dot(coord,coord);
-  vec3 c=texture2D(image,uv).rgb;
+  vec3 c=sceneSample(uv);
   #ifdef SMOOTH
     // Directional reconstruction across high-contrast geometry, preserving
     // fine marks and labels in flatter regions.
-    vec3 n=texture2D(image,uv+vec2(0.,px.y)).rgb;
-    vec3 w=texture2D(image,uv-vec2(px.x,0.)).rgb;
-    vec3 e=texture2D(image,uv+vec2(px.x,0.)).rgb;
-    vec3 s=texture2D(image,uv-vec2(0.,px.y)).rgb;
+    vec3 n=sceneSample(uv+vec2(0.,px.y));
+    vec3 w=sceneSample(uv-vec2(px.x,0.));
+    vec3 e=sceneSample(uv+vec2(px.x,0.));
+    vec3 s=sceneSample(uv-vec2(0.,px.y));
     float ln=gray(n),lw=gray(w),le=gray(e),ls=gray(s),lc=gray(c);
     float lo=min(min(ln,lw),min(le,ls)), hi=max(max(ln,lw),max(le,ls));
     float contrast=(max(lc,hi)-min(lc,lo))/(.1+hi+lc);
     vec2 dir=vec2(ln-ls,lw-le);
     dir=dir*px*.58/max(.001,max(abs(dir.x),abs(dir.y)));
-    vec3 aa=(texture2D(image,uv+dir).rgb+texture2D(image,uv-dir).rgb)*.5;
+    vec3 aa=(sceneSample(uv+dir)+sceneSample(uv-dir))*.5;
     vec3 sharpen=c+(c-(n+s+e+w)*.25)*.165;
     c=mix(clamp(sharpen,c*.85,c*1.15),mix(c,aa,.61),smoothstep(.135,.63,contrast));
   #endif
@@ -202,12 +205,23 @@ export class Grade {
     }
     this.out=quad(film,{
       image:this.layer.texture,bloom:this.bloom?.texture,px:this.px,t:0,aspect:1,damage:0,
-      sunScreen:new T.Vector2(),glare:0,pulse:0,stress:0,grain:1,
+      sunScreen:new T.Vector2(),region:new T.Vector2(1,1),glare:0,pulse:0,stress:0,grain:1,
     },{SMOOTH:1,...(level>0?{GLOW:1}:{})})
   }
-  resize(w,h) {
+  // At the lowest quality step only the scene pass changes resolution.
+  // Keep the canvas, textures and depth attachment allocated through a dip.
+  setScale(scale) {
+    const {width:w,height:h}=this.world
+    const factor=this.level===0?scale:1
+    this.width=Math.max(2,2*Math.round(w*factor*.5))
+    this.height=Math.max(2,2*Math.round(h*factor*.5))
+    this.world.viewport.set(0,0,this.width,this.height)
+    this.out.uniforms.region.value.set(this.width/w,this.height/h)
+  }
+  resize(w,h,scale=1) {
     this.world.setSize(w,h)
     if(this.layer!==this.world)this.layer.setSize(w,h)
+    this.setScale(scale)
     this.px.set(1/w,1/h)
     this.out.uniforms.aspect.value=w/h
     if(this.glow){

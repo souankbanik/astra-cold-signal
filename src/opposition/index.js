@@ -1,5 +1,5 @@
 import {
-  AdditiveBlending, DataTexture, FileLoader, Group, LinearFilter, MeshStandardMaterial, Object3D,
+  AdditiveBlending, BufferAttribute, BufferGeometry, DataTexture, FileLoader, Group, LinearFilter, MeshStandardMaterial, Object3D,
   SkinnedMesh, Sphere, Sprite, SpriteMaterial, SRGBColorSpace, TextureLoader, Vector3,
 } from 'three'
 import { makeRig, chestHeight, emitter, headHeight } from './rig.js'
@@ -8,7 +8,31 @@ import { buildSuit } from './suit.js'
 import { createContactShadow } from './contact.js'
 import { markAtlas, teamFinish } from './team.js'
 
-const geometry = []
+const geometry = [], distant = []
+
+// Far suits and their thermal overlays share all original vertex data. The
+// alternate draw list removes subpixel fasteners and bevels at long range.
+export function suitIndices(buffer){
+  const data=new DataView(buffer),sets=[]
+  let offset=0
+  for(let i=0;i<2;i++){
+    const vertices=data.getUint32(offset,true),count=data.getUint32(offset+4,true)
+    offset+=8
+    sets.push({vertices,indices:new Uint16Array(buffer,offset,count)})
+    offset+=count*2
+  }
+  return sets
+}
+function loadDetail(buffer){
+  suitIndices(buffer).forEach(({vertices,indices},slot)=>{
+    const source=geometry[slot]
+    if(!source||source.attributes.position.count!==vertices)return
+    const lod=new BufferGeometry()
+    for(const [name,value] of Object.entries(source.attributes))lod.setAttribute(name,value)
+    lod.setIndex(new BufferAttribute(indices,1))
+    distant[slot]=lod
+  })
+}
 const path = (import.meta.env?.BASE_URL || '/')+'opposition/korva-'
 let maps, haloMap, shade
 
@@ -30,6 +54,7 @@ function shadeSuit(suit,slot) {
 function sharedMaps() {
   if(maps) return maps
   const loader = new TextureLoader()
+  new FileLoader().setResponseType('arraybuffer').load(path+'lod.bin',loadDetail)
   new FileLoader().setResponseType('arraybuffer').load(path+'occlusion.bin',buffer=>{
     shade=buffer
     geometry.forEach(shadeSuit)
@@ -126,7 +151,8 @@ export function createSentinel(variant=0,friendly=false) {
     const strength=Math.max(0,Math.min(1,(state.stun||0)*5))
     stun+=Math.min(1,dt*28)*(strength-stun)
     animate(bones,heavy,state,stun,shadow.points)
-    shadow.update(dt,state)
+    shadow.mesh.visible=!state.hiddenInFog
+    if(shadow.mesh.visible)shadow.update(dt,state)
     const death=state.death??-1
     const life=death<0?1:Math.max(0,1-death*3.8)
     const pulse=.86+.14*Math.sin((state.time??0)*4.35)+.24*(state.alert??0)
@@ -138,6 +164,11 @@ export function createSentinel(variant=0,friendly=false) {
     halo.material.opacity=(pulse+.4*flare)*life*flicker*(1.-.29*team.state.x)
     halo.visible=opposite.visible=life>.002
   }
+  function detail(pixels) {
+    // Hysteresis prevents flicker as the player straddles the LOD boundary.
+    mesh.geometry=distant[slot]&&pixels<(mesh.geometry===suit?103:121)?distant[slot]:suit
+    return mesh.geometry
+  }
   function dispose() {
     root.removeFromParent()
     skeleton.dispose()
@@ -146,6 +177,6 @@ export function createSentinel(variant=0,friendly=false) {
     shadow.dispose()
   }
   update(0)
-  return {root,update,muzzle,head,chest,mesh,dispose,setFriendly:team.setFriendly,
+  return {root,update,detail,muzzle,head,chest,mesh,dispose,setFriendly:team.setFriendly,
     get friendly(){return !!team.state.x}}
 }

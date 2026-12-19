@@ -4,10 +4,13 @@
   "description": "ASTRA Cold Signal – a Three.js team deathmatch game with solo AI, direct and dedicated rooms",
   "scripts": {
     "test": "node --test tests/*.test.js qa/airlift/flight.test.mjs",
+    "check:static": "node --no-warnings --experimental-vm-modules tools/audit.mjs",
+    "check:release": "node qa/tdm/release.mjs solo offline room && node qa/tdm/package.mjs",
+    "check:performance": "node qa/tdm/performance.mjs",
     "portable": "node tools/portable.mjs",
     "start": "node server/start.mjs",
     "check:browser": "node qa/tdm/solo.mjs && node qa/tdm/round.mjs && node qa/tdm/browser.mjs 4",
-    "release": "node tools/notices.mjs && npm run build && npm run portable && python tools/server-package.py",
+    "release": "node tools/notices.mjs && npm run build && npm run check:static && npm run portable && python tools/opengame-archive.py && python tools/server-package.py",
     "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
     "build": "vite build",
     "preview": "vite preview"
