@@ -2,6 +2,7 @@ import {$,remember} from './menu.js'
 import {DEFAULT_GOALS,cleanName,TEAMS,rulesets} from '../game/rules.js'
 import {VALID_CODE,CODE_ERROR,normalizeCode} from '../net/protocol.js'
 import {Connection,roomServer} from '../net/client.js'
+import {directOnlyHost} from '../net/hosting.js'
 
 export class Lobby {
   constructor(settings,actions){
@@ -15,10 +16,11 @@ export class Lobby {
       $('network').querySelector('[value=server]').textContent='Server (5 min)'
     }
     const local=/^(localhost|127\.0\.0\.1|\[::1\]|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname)
-    const staticHost=!roomServer&&(location.hostname.endsWith('.opengame.io')||location.hostname.endsWith('.opengameusercontent.com'))
+    this.directOnly=directOnlyHost(location,roomServer)
     if(!local&&!roomServer)$('network').value='direct'
-    if(standalone||staticHost){
+    if(this.directOnly){
       $('network').value='direct'
+      $('network').disabled=true
       $('transport').hidden=true
     }
     $('network').onchange=()=>this.tip()
@@ -94,7 +96,11 @@ export class Lobby {
     if(this.connection)return
     const code=normalizeCode($('join-code').value)
     if(!host&&!VALID_CODE.test(code)){this.note(CODE_ERROR);return}
-    const direct=host?$('network').value==='direct':code.startsWith('P')
+    if(this.directOnly&&!host&&code.startsWith('S')){
+      this.note('This version uses Direct rooms. Ask the host for a code starting with P.')
+      return
+    }
+    const direct=this.directOnly||(host?$('network').value==='direct':code.startsWith('P'))
     if(navigator.onLine===false&&(direct||roomServer||location.protocol==='file:')){
       this.note('Offline. Reconnect for Private Rooms or play Solo.')
       return
@@ -122,7 +128,7 @@ export class Lobby {
     const previous=this.room
     this.room=m
     this.swapFrom=null
-    if(m.phase==='loading'&&previous?.phase==='results'&&m.me!==m.host){
+    if(m.phase==='loading'&&['lobby','results'].includes(previous?.phase)&&m.me!==m.host){
       this.launched=false
       this.actions.cancel()
       this.actions.show('network')

@@ -1,6 +1,8 @@
 import './interface/style.css'
 import './interface/touch.css'
 import './interface/teams.css'
+import './interface/staging.css'
+import './interface/deployment.css'
 import { $,bindMenu,preferences,recordRun,setProgress } from './interface/menu.js'
 import { Lobby } from './interface/lobby.js'
 import { Hud } from './interface/hud.js'
@@ -18,37 +20,41 @@ const visibility={
   menu:['home'],network:['home','online'],loading:['home','loading'],playing:[],paused:['cover','pause'],
   ending:[],summary:['cover','summary'],error:['cover','error'],
 }
+let entry,launchTime
 let state='menu',sim,gfx,world,graphicsReady
 let prev=0,accumulator=0,frozen=false,version=0,seed
 const input=new Input(canvas,settings,{
-  active:()=>state==='playing',loading:()=>state==='loading',pause,confirm,
+  active:()=>state==='playing',loading:()=>state==='loading',pause,confirm,menuPad:pad=>menu.pad(pad),
   map:()=>hud.mapBounds,cancel:()=>lobby.room?lobby.leave():home()
 })
 const hud=new Hud($('hud'),settings,input)
 const menu=bindMenu(settings,{
-  resume,deploy:e=>deploy(e),home,multiplayer:()=>lobby.open(),
+  resume,deploy:e=>deploy(e),home,section:show,foley:(...args)=>sound.staging(...args),multiplayer:()=>lobby.open(),
   hover(){sound.ui('hover')},
   change(key){
     sound.configure()
     if(key==='quality')gfx?.configure()
-    if(key==='aimToggle')input.aimToggle=false
+    if(key==='aimToggle')input.cancelAim()
     if(key==='motion'&&!settings.motion)$('plate').style.translate='none'
   }
 })
 const lobby=new Lobby(settings,{show,cancel,home,prime,deploy:()=>deploy(null,true),snapshot})
 function confirm(){
-  if($('drawer').open)return
+  if($('drawer').open||menu.confirm())return
   if(state==='menu'||state==='summary')deploy()
   else if(state==='paused')resume()
   else if(state==='network'&&lobby.room)lobby.launch()
 }
 function show(next){
+  if(entry)skipEntry()
   state=next
+  if(next==='loading')$('loading').classList.toggle('still',settings.motion<.01)
   document.body.dataset.state=next
   for(const key of layers) $(key).hidden=!visibility[next].includes(key)
   input.touch.hidden=!(next==='playing'&&input.touchMode)
   $('hud').hidden=next!=='playing'&&next!=='ending'
   sound.screen(next)
+  menu.screen(next)
   if(next!=='playing'&&next!=='loading')input.release()
   if(next==='loading'||next==='network')$('online').inert=next==='loading'
   if(document.activeElement?.tagName==='BUTTON')document.activeElement.blur()
@@ -83,6 +89,7 @@ function pause(){
 }
 function prime(e){
   sound.enable()
+  launchTime=performance.now()
   show('loading')
   input.capture(e?.pointerType)
   input.touch.hidden=true
@@ -90,13 +97,30 @@ function prime(e){
 }
 function resume(e){
   if(state!=='paused')return
-  prime(e)
+  sound.enable()
+  input.capture(e?.pointerType)
   accumulator=0
   prev=performance.now()
   show('playing')
 }
+function skipEntry(){
+  if(!entry)return
+  entry.cancel()
+  entry=null
+  $('home').hidden=$('skip-entry').hidden=true
+  $('home').classList.remove('departing')
+}
 function playNow(){
   show('playing')
+  // Finish the camera move over the live pre-round countdown. Inputs,
+  // the simulation and the server never wait on this presentation.
+  const remaining=Math.min(1650-(performance.now()-launchTime),sim.countdown*1000-1000)
+  if(settings.motion>0 && remaining>320 && $('operator-view').classList.contains('ready')){
+    $('home').hidden=$('skip-entry').hidden=false
+    $('home').classList.add('departing')
+    entry=$('home').animate([{opacity:1},{opacity:1,offset:.56},{opacity:0}],{duration:remaining,easing:'ease-in-out'})
+    entry.onfinish=skipEntry
+  }else if(settings.motion>0)canvas.animate([{filter:'brightness(1.67) saturate(.47)'},{filter:'none'}],{duration:240,easing:'ease-out'})
   if(!input.touchMode && document.pointerLockElement!==canvas)input.fallback()
   prev=performance.now();accumulator=0
   if(document.hidden||!document.hasFocus())pause()
@@ -138,15 +162,21 @@ async function deploy(e,online=false){
   try{
     if(!online)prime(e)
     await frameWait()
-    await (graphicsReady??=init())
+    await (graphicsReady??=init().catch(error=>{graphicsReady=null;throw error}))
     if(ticket!==version)return
     gfx.configure();gfx.resize();gfx.reset()
     hud.clear();hud.reset()
     const start=new Simulation(world,{difficulty:settings.difficulty,name:settings.name,primary:settings.primary,seed})
     setProgress(.96,settings,lobby.room)
-    gfx.sync(start,TICK);gfx.warmUp(start);gfx.draw()
+    gfx.sync(start,TICK)
+    if(!gfx.warmed){
+      await frameWait()
+      if(ticket!==version)return
+      gfx.warmUp(start)
+    }
+    gfx.draw()
     setProgress(1,settings,lobby.room)
-    await frameWait();await frameWait()
+    await frameWait()
     if(ticket!==version)return
     if(online){
       $('loading-text').textContent='Waiting for players'
@@ -202,12 +232,31 @@ function frame(time){
   const dt=Math.max(0,(time-prev)*.001)
   prev=time
   input.pollPad()
+  if(entry){
+    if(input.padPrevious.some(Boolean))skipEntry()
+    else menu.draw(time)
+  }
   if(!frozen){
     if(state==='playing'||state==='ending'||(state==='paused'&&sim?.online))play(dt)
     else if(state==='menu'||state==='network'||state==='loading')menu.draw(time)
   }
   requestAnimationFrame(frame)
 }
+$('skip-entry').onclick=skipEntry
+document.addEventListener('pointerdown',skipEntry,true)
+document.addEventListener('keydown',e=>{
+  if(!e.repeat)skipEntry()
+  if(!e.repeat && ['menu','network','summary','paused'].includes(state))sound.enable()
+},true)
+document.addEventListener('click',e=>{
+  const button=e.target.closest('button')
+  if(!button||button.closest('#touch')||button.matches('#equip,#quick-equip,#inspect,#inspect-side,.armory,#deploy'))return
+  sound.enable()
+  sound.ui('ui')
+},true)
+document.addEventListener('focusin',e=>{
+  if(e.target.matches('button:focus-visible,[data-pad-focus]'))sound.ui('hover')
+})
 window.addEventListener('resize',()=>{
   hud.resize();gfx?.resize()
   if(gfx&&sim&&(state==='paused'||state==='summary'))gfx.draw()
@@ -215,13 +264,14 @@ window.addEventListener('resize',()=>{
 canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();failed(new Error('WebGL context lost'))})
 document.addEventListener('pointerdown',e=>{
   if(e.button===0&&e.target.closest('button')&&!e.target.closest('#touch')){
-    sound.enable();sound.ui('ui')
+    sound.enable()
   }
 },true)
 document.addEventListener('visibilitychange',()=>sound.configure())
 $('loading-cancel').onclick=()=>lobby.room?lobby.leave():home()
 window.addEventListener('pagehide',()=>lobby.reset())
 show('menu')
+$('startup').remove()
 const invite=normalizeCode(new URLSearchParams(location.search).get('join'))
 if(VALID_CODE.test(invite))lobby.open(invite)
 requestAnimationFrame(frame)

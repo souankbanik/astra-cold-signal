@@ -7,6 +7,7 @@ import {resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {chromium} from 'playwright-core'
 import {gameServer} from '../../server/start.mjs'
+import {COUNTDOWN,TICK,TIME_LIMIT} from '../../src/game/rules.js'
 import {objective} from '../../src/game/signal.js'
 
 const output=resolve(process.env.ASTRA_QA_DIR||'qa/review')
@@ -52,11 +53,15 @@ async function choose(p,index){
     const img=new Image()
     img.src=document.querySelector('.armory i').style.backgroundImage.slice(5,-2)
     await img.decode()
+    const pulse=document.querySelector('.sensor')
+    await pulse.decode()
+    if(pulse.naturalWidth!==512||pulse.naturalHeight!==352)throw Error('Invalid Pulse render')
     if(img.naturalWidth!==640||img.naturalHeight!==1152)throw Error('Invalid equipment atlas')
   })
   await button.click()
   assert.equal(await button.getAttribute('aria-pressed'),'true')
-  await p.click('#close')
+  await p.click('#equip')
+  await p.click('#kit-back')
 }
 async function offline(){
   const p=await watch(1280,720)
@@ -156,6 +161,9 @@ async function room(){
     assert.equal(players.filter(p=>p.bot).length,6)
     return room.match
   }
+  // A guest browsing presets when the host launches must see the ready prompt.
+  await guest.click('#lobby-kit')
+  await guest.waitForSelector('#weapon-name')
   await host.click('#launch')
   const sim=await enter()
   await waitUntil(()=>!sim.countdown)
@@ -174,7 +182,11 @@ async function room(){
   await shot(guest,'room-scan')
   console.log('4v4 room validated distinct player kits, sidearm, melee, storm and Pulse')
   sim.score[0]=sim.goal-1
-  sim.eliminate(sim.players[0],player,true)
+  // Let the next authoritative tick end the match. An out-of-tick kill
+  // can reuse the last broadcast tick, which clients correctly discard.
+  sim.frame=Math.ceil((COUNTDOWN+TIME_LIMIT)/TICK)-1
+  await waitUntil(()=>room.phase==='results')
+  assert.equal(sim.winner,0)
   await Promise.all(both.map(p=>state(p,'summary')))
   assert.match(await host.innerText('#rank'),/MVP|RANK/)
   assert.match(await host.innerText('#breakdown'),/signals captured/i)

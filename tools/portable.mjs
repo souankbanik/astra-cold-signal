@@ -24,7 +24,7 @@ const js=output.find(o=>o.type==='chunk').code
 const css=loaded('.css').source
 let html=String(loaded('index.html').source)
 html=html.replace(/<script[^>]*\bsrc=[^>]*><\/script>/gi,'').replace(/<link[^>]*\brel="(?:stylesheet|preload|modulepreload|icon|manifest)"[^>]*>/gi,'')
-const typeMap={'.webp':'image/webp','.png':'image/png','.jpg':'image/jpeg','.ogg':'audio/ogg','.mesh':'application/octet-stream','.bin':'application/octet-stream','.svg':'image/svg+xml'}
+const typeMap={'.glb':'model/gltf-binary','.webp':'image/webp','.png':'image/png','.jpg':'image/jpeg','.ogg':'audio/ogg','.mesh':'application/octet-stream','.bin':'application/octet-stream','.svg':'image/svg+xml'}
 const assets={}
 const dir=join(root,'public')
 for(const file of await readdir(dir,{recursive:true,withFileTypes:true})){
@@ -40,7 +40,7 @@ function dataUri(name){
  delete assets[name]
  return 'data:'+type+';base64,'+b64
 }
-const style=String(css).replaceAll('/art/cold-signal.webp',()=>dataUri('/art/cold-signal.webp'))
+const style=String(css).replaceAll('/art/kestrel-hold.webp',()=>dataUri('/art/kestrel-hold.webp'))
 if(/url\(["']?\/assets\//.test(style))throw Error('Unresolved CSS URL')
 html=html.replace('</head>',()=>'<link rel="icon" href="'+dataUri('/art/mark.svg')+'"><style>'+style+'</style></head>')
 const boot=`

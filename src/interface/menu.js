@@ -1,4 +1,6 @@
-import {asset} from '../assets.js'
+import {bindLoadouts,restoreKits} from './loadouts.js'
+import {cleanName} from '../game/rules.js'
+import {SCAN,HOLD} from '../game/signal.js'
 import {weapons,validPrimary} from '../game/weapons.js'
 import {rulesets} from '../game/simulation.js'
 import {clamp, seededRandom} from '../game/math.js'
@@ -20,8 +22,9 @@ const defaults = {
 }
 export function preferences(){
   const clean={...defaults,records:{}}
+  let state={}
   try {
-    const value=JSON.parse(localStorage.getItem(storageKey)||'{}')
+    const value=state=JSON.parse(localStorage.getItem(storageKey))||{}
     clean.primary=validPrimary(value.primary)
     for(const key of Object.keys(defaults)) {
       if(typeof defaults[key]==='boolean' && typeof value[key]==='boolean')clean[key]=value[key]
@@ -37,10 +40,11 @@ export function preferences(){
       if(r&&[r.runs,r.wins,r.best,r.kills,r.deaths].every(n=>Number.isSafeInteger(n)&&n>=0))clean.records[name]=r
     }
   } catch { /* Use the local defaults when storage isn't available. */ }
+  restoreKits(clean,state)
   return clean
 }
 export function remember(settings) {
-  try {localStorage.setItem(storageKey, JSON.stringify(settings))} catch { /* private sessions stay in memory */ }
+  try {localStorage.setItem(storageKey, JSON.stringify(settings))} catch { $('storage-warning').hidden=false }
 }
 export const coarse=matchMedia('(pointer: coarse)').matches
 
@@ -67,7 +71,7 @@ function engrave() {
 function flakes(settings) {
   const c=$('flurry'),ctx=c.getContext('2d')
   const rng=seededRandom(3184)
-  const flakes=Array.from({length:173},()=>[rng(),rng(),rng(),rng()])
+  const flakes=Array.from({length:90},()=>[rng(),rng(),rng(),rng()])
   let x=0,y=0,ax=0,ay=0,last=0
   window.addEventListener('pointermove',e=>{
     if(!$('home').hidden && e.pointerType==='mouse'){
@@ -77,21 +81,26 @@ function flakes(settings) {
   return (time)=>{
     if(time-last<1000/30 || $('home').hidden)return
     last=time
-    const W=window.innerWidth,H=window.innerHeight
+    // Soft flakes need much less fill than the type or the operator.
+    const W=Math.min(960,innerWidth),H=Math.round(W*innerHeight/innerWidth)
     if(c.width!==W||c.height!==H){c.width=W;c.height=H}
+    if(settings.motion<.01){
+      if(!c.hidden){ctx.clearRect(0,0,W,H);c.hidden=true}
+      return
+    }
+    c.hidden=false
     ctx.clearRect(0,0,W,H)
-    if(settings.motion<.01)return
     ax+=(x-ax)*.075;ay+=(y-ay)*.075
-    $('plate').style.translate=(ax*12)+'px '+(ay*10)+'px'
+    $('plate').style.translate=(ax*12).toFixed(1)+'px '+(ay*10).toFixed(1)+'px'
     ctx.lineCap='round'
     time=time*.001*settings.motion
     for(const [u,v,s,r] of flakes){
       const speed=.5+s*s*1.75
-      const x=(u+speed*time*.115+ax*.012*speed)%1*W
-      const y=(v+speed*time*.054+ay*.016*speed)%1*H
+      const x=(u+speed*time*.033+ax*.012*speed)%1*W
+      const y=(v+speed*time*.018+ay*.016*speed)%1*H
       const size=(.7+2*s*s)*(H/1000+.15)
       const fade=Math.min(1,Math.max(0,Math.sin(x/W*Math.PI)*1.8))
-      ctx.strokeStyle='rgba(206,237,255,'+((.1+.44*r)*fade*(.6+.35*Math.sin(time*.87+s*121)))+')'
+      ctx.strokeStyle='rgba(206,237,255,'+((.07+.27*r)*fade*(.6+.35*Math.sin(time*.87+s*121)))+')'
       ctx.lineWidth=Math.max(.6,size*.69)
       ctx.beginPath();ctx.moveTo(x,y)
       ctx.lineTo(x+size*(1.7+s*1.5),y+size*.97);ctx.stroke()
@@ -102,7 +111,9 @@ function flakes(settings) {
 export function bindMenu(settings,actions) {
   engrave()
   const dialog=$('drawer'), container=$('dialog-content')
+  let kits
   const refresh=()=>{
+    kits?.update()
     set('level-label',rulesets[settings.difficulty].name)
     set('kit-name',weapons[settings.primary].name)
     $('deploy').title="4v4 with AI • First to 40"
@@ -240,8 +251,8 @@ export function bindMenu(settings,actions) {
     desc('Solo gives you three AI teammates against four bots. Private 4v4 rooms fill vacant seats with bots. Bots also fill open seats in duels and doubles.',true)
     const entries=[
       ['Move','W A S D','Left stick'],['Look','Mouse','Right stick'],
-      ['Fire','LMB','RT'],['Aim','RMB','LT'],
-      ['Reload','R','X'],['Melee','V / F','RB'],['Primary / sidearm','1 / 2 · wheel','Y'],['Respawn kit','1 / 2 / 3','← ↓ →'],['Sprint','Shift','LS'],
+      ['Fire','LMB','RT'],['Aim','RMB','LT'],['Toggle aim','X','–'],
+      ['Reload','R','X'],['Melee','V / F','RB'],['Primary / sidearm','1 / 2 · wheel','Y'],['Respawn weapon','1 / 2 / 3','← ↓ →'],['Respawn preset','Q / E · wheel','LB / RB'],['Sprint','Shift','LS'],
       ['Jump','Space','A'],['Crouch','C / Ctrl','B'],
       ['Slide','Sprint + C','Sprint + B'],['Thermal pulse','Q / E','LB'],
       ['Scoreboard','Tab','View'],['Menu','Esc / P','Menu']
@@ -254,6 +265,9 @@ export function bindMenu(settings,actions) {
       line.innerHTML='<span>'+txt+'</span><div><kbd>'+k+'</kbd><kbd>'+g+'</kbd></div>'
       container.append(line)
     }
+    section('Loadouts')
+    desc('Choose a preset with Q / E or LB / RB. Preview a weapon with 1–3. Save updates the preset. Equip saves it and selects it for the next match. A shorter reload is faster.')
+    desc('Drag to rotate. X inspects, Y compares, R edits presets and Enter equips. Use the right stick to rotate and the triggers to zoom during inspection. In respawn, cycle presets with the wheel, Q / E, LB / RB or the on-screen arrows.',true)
     section('Field notes')
     desc('Cyan markers identify teammates. Red markers appear when opponents fire. Pulse reveals enemies through cover for 4.5 seconds and disrupts nearby opponents in view. At 12 and 26 points, hold the cyan relay uncontested for four seconds. Earn three points, a fresh Pulse and ten seconds of faster fire and reloads. Attacking, using Pulse or entering a live relay ends spawn protection. Multiplayer continues while the menu is open.')
     desc('Click the arena to recapture your mouse. If prompted, allow pointer lock. When capture is unavailable, drag or use the arrow keys to look and press G to fire.',true)
@@ -291,41 +305,41 @@ export function bindMenu(settings,actions) {
     }
     desc('Completed matches are recorded in this browser.',true)
   }
-  function operator(){
-    section('Primary weapon')
-    const catalog=asset('/art/arsenal.webp')
-    function preview(node,id){
-      const art=node.querySelector('i')
-      art.style.backgroundImage='url("'+catalog+'")'
-      art.style.backgroundPosition='center '+(100*id/3)+'%'
+  function profile(){
+    section('Callsign')
+    const field=document.createElement('input')
+    field.className='kit-input';field.maxLength=14;field.value=settings.name
+    field.setAttribute('aria-label','Player callsign')
+    const button=document.createElement('button')
+    button.className='kit-option';button.textContent='Save profile'
+    button.onclick=()=>{
+      const name=cleanName(field.value)
+      change('name',name);$('callsign').value=name
+      dialog.close()
     }
-    for(const [id,w] of weapons.slice(0,3).entries()){
-      const button=document.createElement('button')
-      button.className='armory'
-      button.setAttribute('aria-pressed',String(settings.primary===id))
-      button.innerHTML=`<i aria-hidden="true"></i>
-        <span><b>${w.name}</b> ${w.role}<small>${w.description}</small>
-        <em>${w.mag} RDS &nbsp; / &nbsp; ${Math.round(60/w.interval)} RPM &nbsp; / &nbsp; ${w.damage} DMG</em></span>`
-      preview(button,id)
-      button.onclick=()=>{
-        change('primary',id)
-        for(const node of container.querySelectorAll('button.armory'))node.setAttribute('aria-pressed',String(node===button))
-      }
-      container.append(button)
-    }
-    section('Secondary  /  Sidearm')
-    const backup=document.createElement('div')
-    backup.className='armory backup'
-    backup.innerHTML='<i aria-hidden="true"></i><span><b>S–12</b> Pistol<small>Fast draw · 0.92 s reload</small><em>12 RDS &nbsp; / &nbsp; 364 RPM &nbsp; / &nbsp; 29 DMG</em></span>'
-    preview(backup,3)
-    container.append(backup)
-    desc(coarse?'Tap Swap to draw your sidearm. Tap Strike to interrupt a reload and hit a close enemy.':'Press 2 or scroll to draw. Press 1 to return to your primary. V or F strikes even during a reload.',true)
-    section('Field kit  /  Thermal pulse')
-    desc((coarse?'Tap Pulse':'Press Q or E')+' to reveal enemies for 4.5 s. During Whiteout, hold the cyan relay uncontested for 4 s to earn +3 and overclock your squad.')
+    field.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();button.click()}}
+    container.append(field,button)
+    section('Kestrel Division')
+    desc('Your callsign appears in solo games and when joining a private room.')
+    desc('Active primary · '+weapons[settings.primary].name,true)
   }
-  const views={settings:options,records,controls,operator}
+  function sidearm(){
+    const w=weapons[3]
+    section('S-12  /  '+w.role)
+    desc(w.mag+' rounds · '+w.damage+' damage · '+Math.round(60/w.interval)+' RPM · '+w.reload+' s reload')
+    desc('Standard issue with every primary. Swap weapons to interrupt a reload.',true)
+  }
+  function pulse(){
+    section('Thermal Pulse')
+    desc('Reveal enemies through cover for '+SCAN+' seconds and disrupt nearby opponents in sight.')
+    desc('Hold a Whiteout relay uncontested for '+HOLD+' seconds to recharge Pulse.',true)
+  }
+  const views={settings:options,records,controls,profile,sidearm,pulse,presets:()=>kits.manage(container)}
+  kits=bindLoadouts(settings,actions,remember,refresh,open)
+  kits.update()
   function open(id){
-    set('page-title',id)
+    if(id==='operator')return kits.enter()
+    set('page-title',id==='profile'?'Player profile':id)
     container.replaceChildren()
     views[id]()
     dialog.showModal()
@@ -343,7 +357,7 @@ export function bindMenu(settings,actions) {
     if(event.target.closest('button') && event.target.closest('button')!==event.relatedTarget?.closest?.('button'))actions.hover()
   })
   const draw=flakes(settings)
-  return {refresh,draw,open}
+  return {refresh,open,draw(time){draw(time);kits.draw(time)},pad:kits.pad,screen:kits.screen,confirm:kits.confirm}
 }
 export function recordRun(settings,sim) {
   const key=sim.online?sim.size+'v'+sim.size:'solo'
@@ -375,9 +389,17 @@ export function recordRun(settings,sim) {
   $('retry').querySelector('span').textContent=sim.online&&sim.connection&&!sim.isHost?'Return to room':'Rematch'
 }
 export function setProgress(amount,settings,room){
-  $('loading-line').firstElementChild.style.width=clamp(amount)*100+'%'
-  set('loading-text',amount<.45?'Approaching Kestrel Ridge':amount<.9?'Preparing arena':'Team Deathmatch')
-  set('loading-tip',(room?.size??4)+'v'+(room?.size??4)+'  /  First to '+(room?.goal??40)+' points. '+((room?.goal??40)>12?
-    'Whiteout at 12'+((room?.goal??40)>26?' and 26':'')+'. Hold the relay for 4 s to score +3.':
-    'Cyan markers identify teammates. Respawn in three seconds.'))
+  const percent=Math.round(clamp(amount)*100),size=room?.size??4,goal=room?.goal??40
+  const line=$('loading-line')
+  line.firstElementChild.style.width=percent+'%'
+  line.setAttribute('aria-valuenow',percent)
+  $('drop-plane').style.transform='translate('+(23+4.39*percent)+'px,25px)'
+  set('drop-percent',percent+'%')
+  set('drop-size',size+'v'+size)
+  set('drop-goal','FIRST TO '+goal)
+  set('drop-kit',settings.name+'  /  '+weapons[settings.primary].name)
+  set('loading-text',amount<.1?'Approaching the ridge':amount<.46?'Loading terrain':amount<.6?'Preparing outpost':
+    amount<.78?'Equipping squad':amount<.92?'Preparing shaders':amount<1?'Preparing arena':'Deploying')
+  set('loading-tip',goal>12?'Whiteout at '+(goal>26?'12 and 26 points.':'12 points.')+' Hold the relay for '+HOLD+' seconds to score +3.':
+    'Cyan markers identify your teammates. Respawn in three seconds.')
 }

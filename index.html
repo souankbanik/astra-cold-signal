@@ -9,9 +9,19 @@
   <meta name="theme-color" content="#08161c">
   <meta name="description" content="Team Deathmatch at Kestrel Ridge. Take on the bots or start a private match with friends.">
   <link rel="icon" href="/art/mark.svg" type="image/svg+xml">
-  <link rel="preload" href="/art/cold-signal.webp" as="image" fetchpriority="high">
+  <link rel="preload" href="/art/kestrel-hold.webp" as="image" fetchpriority="high">
   <title>ASTRA — Cold Signal</title>
-  <style>html,body{background:#08151c;color:#eef2f3;margin:0} [hidden]{display:none!important}</style>
+  <style>html,body{background:#08151c;color:#eef2f3;margin:0} #game{visibility:hidden}[hidden]{display:none!important}</style>
+  <style>
+    #startup{position:fixed;inset:0;z-index:30;background:radial-gradient(ellipse at 50% 95%,#223c46,#0b1a20 53%,#050e11);display:grid;place-content:center;justify-items:center;color:#edf3f5;font:600 13px Arial,sans-serif;text-transform:uppercase}
+    #startup svg{width:72px;height:48px;margin-bottom:16px}
+    #startup strong{font:900 clamp(44px,7vw,94px)/1 Arial,sans-serif;letter-spacing:.055em}
+    #startup span{letter-spacing:.55em;padding-left:.55em;margin:14px 0 32px}
+    #startup i{width:100%;height:2px;background:#54656b;overflow:hidden}
+    #startup i:after{content:"";display:block;width:46%;height:100%;background:#ff852d;animation:boot 1.3s ease-in-out infinite alternate}
+    @keyframes boot{to{transform:translateX(118%)}}
+    @media(prefers-reduced-motion:reduce){#startup i:after{animation:none}}
+  </style>
 </head>
 <body data-state="menu">
   <svg aria-hidden="true" width="0" height="0" style="position:absolute"><defs>
@@ -32,6 +42,10 @@
     <symbol id="mission" viewBox="0 0 24 24"><path d="M12 2 22 12 12 22 2 12z"/><path d="m8 13 4-5 4 5m-8 3 4-5 4 5"/></symbol>
     <symbol id="level" viewBox="0 0 24 24"><path d="m3 6 9 5 9-5M3 11l9 5 9-5M3 16l9 5 9-5"/></symbol>
   </defs></svg>
+  <div id="startup" role="status">
+    <svg viewBox="0 0 108 72" aria-hidden="true"><use href="#logo"/></svg>
+    <strong>ASTRA</strong><span>Cold Signal</span><i></i>
+  </div>
   <main id="game">
     <canvas id="viewport" aria-label="Three-dimensional match view" tabindex="-1"></canvas>
     <canvas id="hud" aria-hidden="true"></canvas>
@@ -39,14 +53,29 @@
     <section class="front" id="home" aria-label="Main menu">
       <div id="plate"></div><div class="title-shadow"></div>
       <canvas id="flurry" aria-hidden="true"></canvas>
-      <div class="corners">
-        <div class="brand"><svg><use href="#logo"/></svg><span>Kestrel <b>Division</b></span></div>
-        <div class="system">
-          <button class="icon" id="mute" aria-label="Mute sound" title="Mute sound"><svg><use href="#spk"/></svg></button>
-          <button class="icon" id="fullscreen" aria-label="Full screen" title="Full screen"><svg><use href="#expand"/></svg></button>
-        </div>
-      </div>
-      <div class="splash">
+      <canvas id="operator-view" aria-label="Rotate operator by dragging"></canvas>
+      <div id="stage-status" role="status"></div>
+      <div id="flight">
+        <header class="deck">
+          <div class="identity"><svg viewBox="0 0 108 72"><use href="#logo"/></svg><span id="division">Kestrel Division</span><b id="active-kit"></b></div>
+          <nav id="sections" aria-label="Main">
+            <button id="play-tab" aria-current="page">Play</button>
+            <button data-dialog="operator">Loadouts</button>
+            <button data-dialog="records">Records</button>
+            <button data-dialog="settings">Settings</button>
+          </nav>
+          <nav id="kits" hidden aria-label="Presets">
+            <button id="previous-kit" aria-label="Previous preset"><kbd data-pad="LB">Q</kbd></button>
+            <div id="kit-tabs"></div>
+            <button id="next-kit" aria-label="Next preset"><kbd data-pad="RB">E</kbd></button>
+          </nav>
+          <div class="system">
+            <button id="profile" data-dialog="profile" title="Player profile"><span id="operator-name"></span></button>
+            <button class="icon" id="mute" aria-label="Mute sound"><svg><use href="#spk"/></svg></button>
+            <button class="icon" id="fullscreen" aria-label="Full screen"><svg><use href="#expand"/></svg></button>
+          </div>
+        </header>
+      <div class="splash" id="play-panel">
         <h1 aria-label="Astra — Cold Signal">
           <svg class="wordmark" viewBox="0 0 545 116" fill="currentColor" aria-hidden="true">
             <defs>
@@ -66,17 +95,46 @@
           <span class="sub">Cold Signal</span>
         </h1>
         <div class="actions">
-          <div class="tdm-heading">Team Deathmatch <span id="kit-name"></span></div>
+          <div class="tdm-heading">Team Deathmatch</div>
           <div class="solo-line"><button id="deploy" class="primary"><svg><use href="#play"/></svg><span>Solo <small>4v4 AI</small></span></button>
           <button id="difficulty" class="cycle" aria-label="Bot difficulty"><span class="bot-label"><small>Difficulty</small><span id="level-label">Operator</span></span><svg class="nav-cue"><use href="#next"/></svg></button></div>
           <button id="multi" class="multi"><svg><use href="#mission"/></svg> Multiplayer <small>Private rooms</small><svg><use href="#next"/></svg></button>
-          <div class="aux">
-            <button data-dialog="operator"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 4h18v9l-9 7-9-7zm3 3v5l6 4.5 6-4.5V7h-3v4l-3 2-3-2V7z"/></svg><span>Operator</span></button>
-            <button data-dialog="controls"><svg><use href="#keys"/></svg><span>Controls</span></button>
-            <button data-dialog="settings"><svg><use href="#gear"/></svg><span>Settings</span></button>
-            <button data-dialog="records"><svg><use href="#record"/></svg><span>Records</span></button>
-          </div>
+          <button id="kit-preview"><span><small>Equipped</small><b id="kit-title"></b><span id="kit-name"></span></span><i></i><svg><use href="#next"/></svg></button>
         </div>
+      </div>
+      <section id="loadouts" hidden aria-label="Loadout editor">
+        <aside id="rack">
+          <h3>Primary weapon <button id="manage" aria-label="Edit presets" title="Edit presets">Edit <svg><use href="#level"/></svg></button></h3>
+          <div id="primaries"></div>
+          <h3>Other gear</h3>
+          <div id="fixed-gear">
+            <button class="armory backup" data-dialog="sidearm"><i></i>S-12</button>
+            <button data-dialog="pulse"><img class="sensor" alt="">Pulse</button>
+          </div>
+        </aside>
+        <aside id="spec">
+          <h2 id="weapon-name"></h2><p id="comparison"></p>
+          <div id="attributes"></div>
+          <button id="equip" class="primary"><kbd data-pad="Menu">Enter</kbd><span>Equip</span></button>
+          <div class="spec-tools"><button id="inspect-side">Inspect</button><button id="save-kit">Save preset</button></div>
+        </aside>
+      </section>
+      <footer class="strip">
+        <div id="play-tools">
+          <button data-dialog="controls"><svg><use href="#keys"/></svg>Controls</button>
+          <span class="altitude">4,860 m &nbsp; / &nbsp; −21°C</span>
+        </div>
+        <div id="kit-tools" hidden>
+          <button id="kit-back"><kbd data-pad="B">Esc</kbd>Back</button>
+          <button id="inspect"><kbd data-pad="X">X</kbd>Inspect</button>
+          <button id="compare"><kbd data-pad="Y">Y</kbd>Compare</button>
+          <button id="quick-equip"><kbd data-pad="Menu">Enter</kbd>Equip</button>
+          <button id="inspect-less" aria-label="Zoom out">−</button>
+          <button id="inspect-more" aria-label="Zoom in">+</button>
+          <span id="drag-hint">Drag to rotate · Scroll to zoom</span>
+        </div>
+        <div class="map-info"><i></i><div>Kestrel Ridge<small>Team Deathmatch</small></div></div>
+      </footer>
       </div>
       <section class="net" id="online" hidden aria-label="Multiplayer">
         <div class="net-top"><button id="back-net"><svg><use href="#back"/></svg>Back</button><span>TEAM DEATHMATCH</span></div>
@@ -106,10 +164,8 @@
         </div>
         <p id="net-status" role="status"></p>
       </section>
-      <div class="home-foot">
-        <div id="location"><svg><use href="#pin"/></svg><div>Kestrel Ridge<span>Research Station 07</span></div></div>
-        <div class="site"><div class="ticks"></div><span>4,860 M &nbsp; / &nbsp; −21°C</span></div>
-      </div>
+      <button id="lobby-kit">Loadouts</button>
+      <span id="storage-warning" role="status" hidden>Storage unavailable · Changes last this session</span>
     </section>
     <div class="backdrop" id="cover" hidden></div>
     <section id="pause" class="panel" hidden>
@@ -126,13 +182,40 @@
       <h2 id="result"></h2><div id="rank"></div>
       <div id="breakdown"></div>
       <button id="retry" class="primary"><svg><use href="#play"/></svg><span>Play again</span><kbd>Enter</kbd></button>
-      <div class="stack"><button data-dialog="operator">Operator</button><button id="return">Main menu</button></div>
+      <div class="stack"><button data-dialog="operator">Loadouts</button><button id="return">Main menu</button></div>
     </section>
-    <section id="loading" aria-live="polite" hidden>
-      <div class="loader-title"><svg><use href="#logo"/></svg><span id="loading-text">Connecting</span></div>
-      <div id="loading-line"><b></b></div>
-      <p id="loading-tip"></p>
-      <button id="loading-cancel">Cancel</button>
+    <button id="skip-entry" hidden>Skip intro</button>
+    <section id="loading" aria-label="Deployment" hidden>
+      <div class="drop-header">
+        <svg viewBox="0 0 108 72" aria-hidden="true"><use href="#logo"/></svg>
+        <strong>Kestrel Division</strong><i></i><span>Cold Signal</span>
+        <button id="loading-cancel"><kbd>Esc</kbd> Cancel</button>
+      </div>
+      <div class="drop-brief">
+        <div class="drop-mode"><svg aria-hidden="true"><use href="#mission"/></svg>Team Deathmatch <b id="drop-size"></b></div>
+        <h2>Kestrel Ridge</h2>
+        <div class="drop-alt"><svg viewBox="0 0 38 20" aria-hidden="true"><path d="M1 19 13 3l6 8 7-10 11 18zM13 3l-2 9 5-5m10-6-3 13 6-8"/></svg>4,860 m <i></i> −21°C <i></i> <span id="drop-goal"></span></div>
+        <svg class="drop-profile" viewBox="0 0 560 115" aria-hidden="true">
+          <defs>
+            <pattern id="drop-grid" width="28" height="23" patternUnits="userSpaceOnUse"><path d="M0 23V0H28" stroke="#c2e4ec" opacity=".24"/></pattern>
+            <linearGradient id="drop-slope" x2="0" y2="1"><stop stop-color="#aecdd5" stop-opacity=".35"/><stop offset="1" stop-color="#aecdd5" stop-opacity=".02"/></linearGradient>
+          </defs>
+          <path fill="url(#drop-grid)" d="M0 0H560V115H0Z" stroke="none"/>
+          <path d="M0 78 21 71 33 75 65 54 87 66 128 41 145 53 155 49 174 60 193 56 230 79 270 48 289 55 308 37 331 60 351 51 374 67 403 46 419 53 462 18 474 29 491 23 535 61 560 50" stroke="#98b5bd" opacity=".52"/>
+          <path fill="url(#drop-slope)" d="M0 94 31 84 52 88 90 65 102 69 125 52 167 77 196 71 218 83 256 65 273 71 324 44 350 71 372 62 404 79 425 63 434 65 462 40 481 51 491 41 525 69 537 62 560 79V115H0Z" stroke="none"/>
+          <path d="M0 94 31 84 52 88 90 65 102 69 125 52 167 77 196 71 218 83 256 65 273 71 324 44 350 71 372 62 404 79 425 63 434 65 462 40 481 51 491 41 525 69 537 62 560 79" stroke="#bfd7dc"/>
+          <path d="M0 115H560M0 110v5m140-5v5m140-5v5m140-5v5m140-5v5" stroke="#aac1c8"/>
+          <path d="M23 25H462V99" stroke="currentColor" stroke-dasharray="4 5"/>
+          <path d="M462 35l7 7-7 7-7-7Z" fill="currentColor"/>
+          <circle class="drop-beacon" cx="462" cy="42" r="15"/>
+          <path id="drop-plane" d="M-19-2h5l3-5h3l-1 5h5l-6-15h5L6-3l10 1 4 2-4 2-10 1-11 14h-5l6-15h-5l1 5h-3l-3-5h-5Z" fill="currentColor" stroke="none"/>
+        </svg>
+      </div>
+      <div class="drop-footer">
+        <div class="drop-status"><i aria-hidden="true"></i><span id="loading-text" role="status">Preparing deployment</span><b id="drop-percent"></b></div>
+        <div id="loading-line" role="progressbar" aria-label="Match loading" aria-valuemin="0" aria-valuemax="100"><b></b></div>
+        <div class="drop-intel"><span>Field intel</span><p id="loading-tip"></p><strong id="drop-kit"></strong></div>
+      </div>
     </section>
     <dialog id="drawer">
       <header><div class="eyebrow">Kestrel Division</div>

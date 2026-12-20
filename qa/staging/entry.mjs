@@ -1,0 +1,40 @@
+// Exercise hot redeployment, cancellation and operator recovery in a live browser.
+import {check} from '../browser.mjs'
+import assert from 'node:assert/strict'
+await check('/?review',async page=>{
+  const errors=[]
+  page.on('pageerror',err=>errors.push(err.message))
+  const waitFor=state=>page.waitForFunction(s=>review.state===s,state,{timeout:65000})
+  const ready=()=>page.waitForSelector('#operator-view.ready')
+  await ready()
+  await page.click('#deploy')
+  await waitFor('playing')
+  await page.waitForSelector('#operator-view.ready',{state:'detached',timeout:11000})
+  await page.keyboard.press('p')
+  await waitFor('paused')
+  await page.click('#leave')
+  await waitFor('menu')
+  await ready()
+  await page.waitForTimeout(450)
+  for(const skip of [true,false]){
+    await page.click('#deploy')
+    await waitFor('playing')
+    await page.waitForSelector('#skip-entry',{timeout:2000})
+    const read=()=>page.evaluate(()=>[review.sim.time,review.sim.countdown])
+    const before=await read()
+    if(skip)await page.keyboard.press('Space')
+    else await page.waitForTimeout(220)
+    await page.waitForSelector('#skip-entry',{state:'hidden',timeout:3000})
+    const after=await read()
+    console.log({skip,before,after})
+    assert.ok(after[1]>0)
+    assert.ok(await page.isHidden('#home'))
+    await page.keyboard.press('p')
+    await waitFor('paused')
+    await page.click('#leave')
+    await waitFor('menu')
+    await ready()
+  }
+  assert.deepEqual(errors,[])
+  console.log('Stage reinitialization, intro skip and automatic transition passed')
+},1280,720)

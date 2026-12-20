@@ -6,7 +6,21 @@ An original Three.js Team Deathmatch game set at Kestrel Ridge. One arena, two t
 
 ## Start playing
 
-Open **release/ASTRA - Cold Signal.html** in desktop Chrome or Edge with WebGL 2 enabled. The HTML includes the game, graphics, music and audio. Solo works offline. Click the difficulty beside **Solo** to cycle Recruit, Operator and Veteran. Play alongside three AI teammates against four opponents. Open **Operator** below the play buttons to choose an ARC-7 holographic rifle, VEX-9 SMG or Kestrel-M4 marksman rifle. Every kit includes the S-12 sidearm.
+Open **release/ASTRA - Cold Signal.html** in desktop Chrome or Edge with WebGL 2 enabled. The HTML includes the game, graphics, music and audio. Solo works offline. Click the difficulty beside **Solo** to cycle Recruit, Operator and Veteran. Play alongside three AI teammates against four opponents. Open **Loadouts** from the top bar or the equipped card. Click your callsign for **Player profile**. Use **Controls** at the bottom for bindings and field notes.
+
+### Loadouts and inspection
+
+Assault starts with the ARC-7, Rush with the VEX-9 and Recon with the Kestrel-M4. Every preset includes the S-12 sidearm and Thermal Pulse. Click those slots for details. All four weapon rows use the match configuration. Fire rate is in rounds per minute and a shorter reload is better.
+
+- **Q / E** or the shoulder buttons cycle presets. **1–3** previews a primary. **Y** toggles comparison with the active weapon.
+- **Edit** or **R** opens the preset manager. A name change keeps the stored weapon. Duplicate copies the preview. Save preset stores the preview without changing the active primary. Equip saves and activates it. You can store up to nine presets in this browser.
+- Drag the operator or use the right stick to turn. **X** opens inspection. Rotate by dragging, use the wheel or − / + to zoom, or use the right stick and triggers. **Esc** or **B** returns.
+- Open Loadouts in a private lobby before launch. On respawn, cycle presets with the wheel, Q / E, shoulder buttons or on-screen arrows. You can also choose a primary directly for this round. The pre-match preference stays intact.
+- Set **Camera motion** to zero for static staging and immediate transitions. On a fast launch the last part of deployment runs over the countdown. Press Space, click, tap or press a controller button to skip it. The game never waits for that animation.
+
+See [staging verification](qa/staging/README.md) and [the visual review and measurements](qa/staging/assessment.md).
+
+The operator, weapons and attachments render in real time against the aircraft plate. Staging loads separately from the initial interface. In the offline edition the bytes are already embedded. The preview releases its GPU resources during a match and reloads on return.
 
 ### Cold Signal Whiteout
 
@@ -52,7 +66,8 @@ Each opposing elimination gives your team one point. Friendly fire is off. Reach
 | Action | Keyboard and mouse | Controller |
 | --- | --- | --- |
 | Move / look | WASD / mouse | Left / right stick |
-| Fire / aim | Left / right click | RT / LT |
+| Fire / aim | Left click / hold right click | RT / LT |
+| Toggle aim | X | LT with Toggle aim enabled |
 | Sprint / slide | Shift / C while sprinting | Left stick click / B |
 | Crouch / jump | C or Ctrl / Space | B / A |
 | Reload / thermal Pulse | R / Q or E | X / LB |

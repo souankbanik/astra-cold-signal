@@ -9,6 +9,7 @@ import { clock, format } from './menu.js'
 
 const white='#f4f7f5', muted='#c1cfd5', amber='#ffc983', cyan='#79ebfb', red='#ff7967'
 const navy='#071620', title='"Barlow Condensed",sans-serif', mono='"IBM Plex Mono",monospace'
+const orange='#ff862d', cream='#efe8d9'
 const teamNames=TEAMS.map(team=>team.toUpperCase())
 // Group the lit and empty segments into two reusable paths. A blurred
 // shadow per individual round otherwise costs up to 36 passes every frame.
@@ -129,6 +130,7 @@ export class Hud {
     this.reset()
   }
   reset(){
+    this.input.trackRespawn?.(null)
     this.awards=[]
     this.feed=[]
     this.arcs=Array.from({length:4},()=>({t:-10,dir:0}))
@@ -669,7 +671,7 @@ export class Hud {
       row+=(row?' ':'')+word
     }
     lines.push(row)
-    const y=h-(compact?111:this.small?36:54)-(lines.length-1)*22
+    const y=h-(sim.player.death>=0?31:compact?111:this.small?36:54)-(lines.length-1)*22
     for(let i=0;i<lines.length;i++){
       const line=lines[i],span=c.measureText(line).width,x=(w-span)/2,top=y+22*i
       inset(c,'#03090dd9',x-11,top-13,span+22,26)
@@ -698,29 +700,41 @@ export class Hud {
     c.restore()
   }
   respawn(sim){
-    const {c,w,h}=this,p=sim.player
-    const time=Math.max(0,p.respawn)
+    const {c,w,h,input,scale}=this,p=sim.player
+    const time=Math.max(0,p.respawn),duration=Math.max(.001,p.death+time)
+    const pad=input.padPrevious.length,touch=input.touchMode
+    const {index,primary}=input.respawn||p
+    const preset=this.settings.presets?.[index]
+    const span=Math.min(454,w-34),left=-span/2,step=span/3
+    const y=h*(this.small?.48:.52)
+    const rowH=touch?58:46
     c.save()
-    c.translate(w*.5,h*.564)
-    const s=Math.min(183,(w-40)*.5)
-    const g=c.createLinearGradient(-s,0,s,0)
-    g.addColorStop(0,'#06121b00');g.addColorStop(.2,'#06121bd9')
-    g.addColorStop(.8,'#06121bd9');g.addColorStop(1,'#06121b00')
-    inset(c,g,-s,-59,s*2,112)
-    code(c,'ELIMINATED BY',0,-40,12.5,muted,'center',1.65)
-    text(c,p.attacker||teamNames[1-p.team],0,-15,28,red,'center',.86,265)
-    const r=Math.max(.001,p.death+time)
-    inset(c,'#9da8ad5e',-94,10,188,3)
-    inset(c,cyan,-94,10,188*clamp(1-time/r),3)
-    text(c,'RESPAWNING IN '+Math.ceil(time),0,32,16,white,'center',1.25)
-    const span=Math.min(390,w-34),step=span/3
-    const keys=this.input.padPrevious.length?['←','↓','→']:['1','2','3']
-    for(let i=0;i<3;i++){
-      const picked=p.primary===i,x=(i-1)*step
-      inset(c,picked?cyan:'#04121def',x-step/2+1,54,step-2,40)
-      text(c,(this.input.touchMode?'':keys[i]+'   ')+weapons[i].name,x,73,16,picked?navy:white,'center',.65,step-11)
+    c.translate(w*.5,y)
+    inset(c,'#091112f2',left,-79,span,80)
+    code(c,'ELIMINATED BY',left+17,-58,13,muted,'left',1.15)
+    text(c,p.attacker||teamNames[1-p.team],left+17,-29,29,red,'left',.5,span*.6)
+    code(c,'RESPAWN',-left-17,-58,13,muted,'right',1.15)
+    text(c,time.toFixed(1)+' s',-left-17,-29,29,cream,'right',.4)
+    inset(c,'#495051',left,0,span,3)
+    inset(c,orange,left,0,span*clamp(1-time/duration),3)
+    inset(c,'#1a2424f5',left,6,span,rowH)
+    const mid=6+rowH/2
+    const label=preset?String(index+1).padStart(2,'0')+'   '+preset.name.toUpperCase():'CUSTOM PRIMARY'
+    text(c,label,0,mid,21,cream,'center',1,span-140)
+    for(const sign of [-1,1]){
+      const x=sign*(-left-17)
+      polygon(c,[[x-sign*6,mid-7],[x,mid],[x-sign*6,mid+7]],orange,2.5)
+      if(!touch)code(c,(pad?['LB','RB']:['Q','E'])[sign>0?1:0],x-sign*26,mid,14,white,'center')
     }
-    this.input.choice={x:(w-span)*.5*this.scale,y:(h*.564+54)*this.scale,w:span*this.scale,h:40*this.scale}
+    const keys=pad?['←','↓','→']:['1','2','3']
+    const top=9+rowH
+    for(let i=0;i<3;i++){
+      const picked=primary===i,x=(i-1)*step
+      inset(c,picked?cream:'#091112ef',x-step/2+1,top,step-2,rowH)
+      if(picked)inset(c,orange,x-step/2+1,top,5,rowH)
+      text(c,(touch?'':keys[i]+'   ')+weapons[i].name,x,top+rowH/2,18,picked?navy:white,'center',.65,step-14)
+    }
+    input.choice={x:(w-span)*.5*scale,top:(y+6)*scale,y:(y+top)*scale,w:span*scale,h:rowH*scale}
     c.restore()
   }
   result(sim){
@@ -770,22 +784,22 @@ export class Hud {
       const me=p.id===sim.player.id,mid=rowY+(index+.5)*rowH
       const dead=p.death>=0
       const bot=p.bot
-      const nameColor=me?white:dead?'#b5bdc2':'#e7eef0'
-      inset(c,me?'#16505ee6':index%2?'#0b1c25dc':'#10232cdc',0,mid-rowH/2,w,rowH-1)
-      if(me)inset(c,cyan,0,mid-rowH/2,3,rowH-1)
-      code(c,String(index+1).padStart(2,'0'),nameX*.5,mid,12,me?cyan:'#95a5ab','center')
+      const nameColor=me?navy:dead?'#b5bdc2':'#e7eef0'
+      inset(c,me?cream:index%2?'#0e181adc':'#182425dc',0,mid-rowH/2,w,rowH-1)
+      if(me)inset(c,orange,0,mid-rowH/2,5,rowH-1)
+      code(c,String(index+1).padStart(2,'0'),nameX*.5,mid,12,me?navy:'#95a5ab','center')
       const display=me?'YOU':bot?'BOT':''
       const labelWidth=display?33:0
       const labelX=statX[0]-.105*w-labelWidth
       const nameLimit=labelX-nameX-9
       text(c,p.name,nameX,mid-1,compact?18:21,nameColor,'left',.36,nameLimit,me?700:600)
       if(display){
-        inset(c,me?cyan:'#34505f',labelX,mid-8,labelWidth,16)
+        inset(c,me?orange:'#34505f',labelX,mid-8,labelWidth,16)
         code(c,display,labelX+labelWidth*.5,mid,10.8,me?navy:'#d4e1e8','center',.28)
       }
       const stats=p.stats
       for(const [j,n] of [stats.score,stats.kills,stats.deaths,stats.assists].entries()){
-        code(c,format(n||0),statX[j],mid,compact?13:15,j===0?tint:nameColor,'center',0,j===0?w*.16:w*.075)
+        code(c,format(n||0),statX[j],mid,compact?13:15,j===0&&!me?tint:nameColor,'center',0,j===0?w*.16:w*.075)
       }
     }
     c.restore()
@@ -813,8 +827,8 @@ export class Hud {
     c.scale(scale,scale)
     inset(c,'#010b13b8',0,0,w,h)
     const heading=short?32:43
-    code(c,'KESTREL RIDGE    /    '+sim.size+'V'+sim.size,x,startY+13,short?12:14,cyan,'left',1.4)
-    text(c,'TEAM DEATHMATCH',x,y-heading*.85-5,heading,white,'left',1.72,width*.67)
+    code(c,'KESTREL RIDGE    /    '+sim.size+'V'+sim.size,x,startY+13,short?12:14,orange,'left',1.4)
+    text(c,'TEAM DEATHMATCH',x,y-heading*.85-5,heading,cream,'left',1.72,width*.67)
     code(c,clock(Math.ceil(Math.max(0,sim.remaining))),x+width,startY+14,short?16:20,white,'right')
     text(c,'FIRST TO '+sim.goal,x+width,y-24,short?16:21,muted,'right',1.4,width*.31)
     const firstH=this.teamBoard(sim,sim.player.team,a,x,y,panelW,row)
@@ -822,15 +836,15 @@ export class Hud {
     const endY=y+boardH+23
     const subtitle=sim.online?'ROOM  '+(sim.roomCode||'—')+'   /   '+Math.round(sim.ping||0)+' MS':'SOLO    /    VS AI'
     code(c,subtitle,x,endY,short?11.5:13,muted,'left',.65,width*.61)
-    const action=this.input.touchMode?'TAP TO CLOSE':this.input.padPrevious.length?'RELEASE VIEW':'RELEASE TAB'
+    const action=this.input.touchMode?'TAP TO CLOSE':this.input.padPrevious[8]?'RELEASE VIEW':'RELEASE TAB'
     code(c,action,x+width,endY,short?11.5:13,white,'right',.6,width*.35)
     c.restore()
   }
   render(sim,camera,dt) {
     if(!this.canvas.width)return
     this.clear()
-    this.input.choice=null
-    this.input.touch.classList.toggle('respawning',sim.player.death>=0)
+    this.input.trackRespawn?.(sim.status==='playing'?sim.player:null)
+    this.input.touch?.classList.toggle('respawning',sim.player.death>=0)
     this.localId=sim.player.id
     if(sim.time>.67&&dt<=.2){this.n++;this.elapsed+=dt}
     if(this.elapsed>=.54){this.fps=Math.round(this.n/this.elapsed);this.n=0;this.elapsed=0}
@@ -858,6 +872,10 @@ export class Hud {
     const hint=this.input.touchMode?'TAP MAP FOR SCORES':this.input.padPrevious.length?'VIEW   /   SCORES':'TAB   /   SCORES'
     if(sim.time<8||sim.player.death>=0)badge(this.c,hint,this.pad+this.mapSize*.5,this.mapBottom+15,white,12,this.mapSize)
     this.subtitles(sim)
+    if(this.input.aimToggle&&!this.input.touchMode&&sim.player.death<0&&sim.player.ads>.8&&!this.input.scoreboard){
+      const key=this.settings.aimToggle?(this.input.padPrevious.length?'LT':'RMB / X'):'X'
+      badge(this.c,key+'   /   EXIT AIM',this.w*.5,this.h*.79,white,12,148)
+    }
     if(this.input.dragMode&&!this.input.touchMode){
       const blocked=this.input.lockDenied
       badge(this.c,blocked?'CLICK TO RETRY MOUSE LOCK':'CLICK TO LOCK MOUSE',this.w*.5,this.h*.195,white,16,238)

@@ -84,7 +84,13 @@ export class Graphics {
     const vm=this.vm=createViewmodel()
     // Decode the shared suit atlases and dropship textures alongside the terrain.
     this.airlift=createAirlift(scene)
-    for(let i=0;i<8;i++)this.pools[i%2].push(this.createUnit(i%2))
+    const yieldFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve))
+    await yieldFrame()
+    for(let i=0;i<8;i++){
+      this.pools[i%2].push(this.createUnit(i%2))
+      if(i===1||i===4)await yieldFrame()
+    }
+    await yieldFrame()
     const world=this.world=createOutpost(scene)
     this.sun=addSun(scene,renderer,level)
     this.outpostChunks=world.group.children.filter(o=>o.isMesh&&o.name.startsWith('Outpost / '))
@@ -103,6 +109,7 @@ export class Graphics {
       }
     }
     this.configureFiltering()
+    await yieldFrame()
     const sky=createSky(scene,terrain)
     makeGround(scene,terrain)
     progress(.46)
@@ -119,6 +126,7 @@ export class Graphics {
     this.grade=new Grade(renderer,level,terrain)
     this.resize()
     progress(.78)
+    await yieldFrame()
     this.camera.position.set(world.start.x,1.635,world.start.z)
     this.camera.rotation.x=.042
     this.camera.updateMatrixWorld()

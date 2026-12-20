@@ -1,0 +1,266 @@
+body #game{visibility:visible}
+:root{--orange:#ff8229;--ice:#faf9f3;--glass:#14201fce;--edge:4.15vw;--title:min(33vw,57vh);--unit:clamp(14px,min(1.16vw,2.08vh),28px)}
+button{transition:color .1s,background-color .1s,transform .09s,box-shadow .15s}
+button:active{transition-duration:.065s}
+button[data-pad-focus],button:focus-visible{outline:2px solid var(--orange);outline-offset:3px}
+.primary{background:linear-gradient(104deg,#ff7615,#ff8e35);clip-path:none;border-radius:2px;color:#110e08;letter-spacing:.048em}
+.primary:hover,.primary:focus-visible{background:#ffa44c}
+.primary:disabled{opacity:1;background:#b6d5b9;color:#172c22}
+#home{font-size:var(--unit);text-shadow:0 2px 5px #010809}
+#plate{background-position:center;filter:blur(1.3px)}
+#operator-view{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none;cursor:grab;opacity:0;transition:opacity .32s}
+#operator-view.ready{opacity:1}
+#flurry{mix-blend-mode:normal}
+#operator-view:active{cursor:grabbing}
+.title-shadow{background:linear-gradient(0deg,#031010ae,transparent 20%,transparent 86%,#03100fcc),linear-gradient(90deg,#061110b0,transparent 53%,transparent 73%,#07100f8c)}
+#home.editing .title-shadow{background:linear-gradient(90deg,#03100e70,transparent 39%,transparent 66%,#081411cf 87%),linear-gradient(#03101091,transparent 11%,transparent 85%,#0108088c)}
+#home:has(.inspecting) #plate{filter:blur(7px) brightness(.6)}
+#stage-status,#storage-warning{position:absolute;bottom:11%;right:3vw;background:#071010e8;color:#ffb87c;font-size:15px}
+#flight{position:absolute;inset:0;pointer-events:none}
+#flight button,.net{pointer-events:auto}
+.deck,.strip,.deck nav,#kit-tabs,.identity,.strip>div,.map-info,.system{display:flex;align-items:center}
+.deck,.strip{position:absolute;left:2.75vw;right:2.4vw;justify-content:space-between}
+.deck{top:1.55%;height:5.4%;font:700 1.12em var(--heading);letter-spacing:.05em;text-transform:uppercase}
+.identity{font:700 .98em var(--body);gap:1.1em}
+.identity svg{width:2.2em;height:1.55em}
+.identity span{padding-left:1.1em;border-left:1px solid #fff9}
+.deck nav{position:absolute;left:51.5%;transform:translateX(-50%);height:100%}
+#kit-tabs{height:100%}
+.deck nav button,#profile{height:100%;font:600 1em var(--heading);letter-spacing:.042em;position:relative;text-shadow:inherit;white-space:nowrap}
+.deck nav button{padding-inline:1.18em;min-width:5em}
+#kit-tabs button{display:block;width:min(9.6vw,8.4em);text-overflow:ellipsis;overflow:hidden;padding-inline:.42em}
+#kit-tabs button:before,#sections button+button:before{content:'';position:absolute;left:0;top:30%;bottom:30%;border-left:1px solid #fff6}
+#kit-tabs{border-right:1px solid transparent}
+.deck nav button:after{content:'';position:absolute;bottom:2%;left:12%;right:12%;height:max(2px,.18em);background:var(--orange);transform:scaleX(0);transition:transform .16s}
+.deck nav button:is([aria-current],[aria-pressed=true]):after{transform:scaleX(1)}
+#kits>button{min-width:0;padding-inline:.88em}
+#flight kbd{font:600 .82em var(--heading);border:1px solid currentColor;min-width:1.6em;height:1.5em;justify-content:center;border-radius:5px;padding:.12em .39em}
+.system{margin-left:auto;gap:.75em;height:100%}
+.system .icon{font-size:1em;width:1.55em;height:100%}
+#profile{padding-right:.95em;max-width:14vw}
+#profile:before{content:'';background:#86e49b;border-radius:50%;width:.52em;height:.52em;flex-shrink:0}
+#profile:after{content:'';height:50%;border-right:1px solid #fffa;position:absolute;right:0}
+#operator-name{overflow:hidden;text-overflow:ellipsis}
+#play-panel{width:var(--title);left:6.2vw;top:49%;bottom:auto;transform:translateY(-50%);animation:reveal .32s}
+#play-panel .actions{width:100%;font-size:1.17em;margin-top:6vh;min-width:0}
+#play-panel .primary{font-size:1.42em}
+#play-panel :is(.cycle,.multi),#kit-preview,#rack :is(.armory,#fixed-gear button),#save-kit,.kit-option,#lobby-kit{background-color:var(--glass);border:1px solid #c0d1ca40;border-radius:3px}
+#kit-preview{width:100%;margin-top:.4em;text-align:left;display:grid;grid-template-columns:43% 1fr 1em;gap:.3em;padding:.55em .88em;line-height:1.18}
+#kit-preview b,#kit-preview small{display:block;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+#kit-preview small,#kit-name{font:500 .68em var(--body);letter-spacing:.075em;color:#bacac9}
+#kit-preview i,#rack i{width:100%;aspect-ratio:640/288;background-size:100% 400%;background-repeat:no-repeat;filter:drop-shadow(2px 4px 3px #02060987)}
+#play-panel :is(.cycle,.multi,#kit-preview):hover,#rack button.armory:hover,#rack #fixed-gear button:hover,#save-kit:hover,.kit-option:hover{background-color:#273735ec;border-color:#faf9f383}
+.strip{bottom:0;left:1.55vw;right:1.55vw;height:8.7%;padding:0 1vw .7vh;border-top:1px solid #dde6dc66}
+.strip button,.altitude,#drag-hint{font:500 1em var(--body);letter-spacing:0;text-transform:none;padding:0 1.42em;min-height:2.4em;position:relative}
+.strip button:first-child{padding-left:0}
+.strip button+button:before,.altitude:before{content:'';position:absolute;top:25%;bottom:25%;left:0;border-left:1px solid #fffb}
+#compare[aria-pressed=true] kbd{color:var(--orange)}
+.map-info{gap:.78em;font-weight:700}
+.map-info i{height:5vh;aspect-ratio:2.4;background-size:cover;background-position:center;border:1px solid #eee5}
+.map-info div{padding-left:.8em;border-left:1px solid #fff9}
+.map-info small{display:block;font-size:.94em;font-weight:500;color:#bac3c0}
+.altitude,#drag-hint{color:#c4cecb;font-size:.87em;line-height:2.4}
+#flight:not(.inspecting) :is(#inspect-less,#inspect-more,#drag-hint),.inspecting :is(#loadouts,#compare){display:none}
+#rack,#spec{position:absolute;top:49.6%;transform:translateY(-50%);animation:reveal .275s ease-out}
+#rack{left:var(--edge);width:27vw}
+#rack h3{color:var(--ice);margin:0;font:700 1.04em var(--body);letter-spacing:.054em;text-transform:uppercase;display:flex;align-items:center;justify-content:space-between;height:4.6vh;padding-bottom:1.8vh}
+#manage{font-size:.95em;height:2.1em;padding:0 .4em;color:#e3e9e7}
+#manage:hover{color:var(--orange)}
+#primaries,#fixed-gear{display:grid;gap:1.23vh}
+#fixed-gear{grid-template-columns:1fr 1fr;gap:.42em}
+#primaries{margin-bottom:2.8vh}
+#rack .armory,#rack #fixed-gear button{position:relative;width:100%;height:12.38vh;padding:0 3.7%;display:flex;gap:0;justify-content:space-between;color:var(--ice);font:500 .94em var(--body);letter-spacing:0;text-transform:none;text-align:left}
+#rack .armory span{flex-shrink:0;width:36%;white-space:nowrap}
+#rack .armory b{display:block;color:inherit;font:600 1.56em var(--heading);letter-spacing:.005em}
+#rack .armory i{width:min(65%,26vh);flex-shrink:0}
+#rack #primaries button[aria-pressed=true]{color:#141712;background:linear-gradient(112deg,#f2eee5,#d9d3c6);box-shadow:-.36em 0 #ff7614}
+#rack #primaries button[aria-pressed=true] b{font-weight:800}
+#rack .equipped:after,#rack .armory[aria-pressed=true]:after{content:'';position:absolute;top:.85em;right:-.57em;border-radius:50%;width:1em;height:1em;background:white;border:2px solid #191c1b;box-shadow:0 0 0 2px #fff}
+#rack .equipped:after{content:'✓'!important;display:grid;place-items:center;color:#102923;background:#83ea9c!important;right:.47em!important;top:.51em!important;box-shadow:none!important;border:none!important;font:bold 1.05em Arial;width:1.25em!important;height:1.25em!important}
+#rack #fixed-gear button{height:13.8vh;align-items:end;padding:.62em .85em;font-weight:700}
+#rack #fixed-gear :is(i,.sensor){position:absolute;width:min(92%,23vh);left:50%;top:43%;transform:translate(-50%,-50%)}
+#rack #fixed-gear .sensor{height:69%;object-fit:contain;filter:drop-shadow(0 4px 3px #0009)}
+#spec{width:19.4vw;right:3.35vw;top:46%;animation-name:spec-in}
+@keyframes spec-in{from{opacity:.1;margin-right:-1vw}}
+#weapon-name{margin:0;font:700 1.47em var(--body);letter-spacing:.03em}
+#weapon-name:before{content:'';width:.5em;height:.5em;display:inline-block;transform:rotate(45deg);background:var(--orange);margin:0 .44em .07em -.12em}
+#comparison{padding-left:1.42em;font-size:.94em;color:#c1cbc6}
+#attributes{margin:2.55vh 0 4.77vh}
+.attribute{position:relative;height:3.66vh;margin-top:1.6vh;display:grid;align-items:center;grid-template-columns:1fr auto auto;gap:.68em;font-variant-numeric:tabular-nums}
+.attribute span{align-self:start;font-size:.92em}
+.attribute em{font-style:normal;font-weight:700;color:#97f6a2;font-size:.94em}
+.attribute em:empty{display:none}
+.attribute.loss em{color:#ff856b}
+.attribute div{position:absolute;bottom:0;left:0;width:58%;height:max(3px,.65vh);background:#bac3be52;mask:repeating-linear-gradient(90deg,#000 0 calc(14.286% - 2px),transparent 0 14.286%)}
+.attribute i{height:100%;display:block;background:#f6f5ee;width:var(--size);transition:width .255s cubic-bezier(.21,.8,.45,1)}
+.attribute u{position:absolute;top:0;bottom:0;left:calc(var(--base) - 3px);background:#fe9129;width:3px}
+#equip,#save-kit{font-size:1.22em;min-height:max(34px,5vh);padding-inline:.7em;gap:.72em}
+#flight #equip kbd{margin:0;font-size:.72em}
+.spec-tools{display:flex;position:absolute;top:calc(100% + .58em);left:0;width:100%;gap:.5em}
+#save-kit,#inspect-side{flex:1;font-size:.94em;width:auto;min-height:max(31px,4.2vh)}
+#inspect-side{background:var(--glass);border:1px solid #c0d1ca40;border-radius:3px}
+#quick-equip{color:var(--orange);font-weight:700}
+.kit-input,.kit-option{display:block;width:100%;font-size:1.23em;padding:.8em;text-align:left;margin-bottom:.52em}
+.kit-input{background:#0b1519;border:1px solid #fff7;color:inherit;user-select:text}
+#drawer{background:linear-gradient(117deg,#192321fa,#071011fc)}
+#drawer::backdrop{backdrop-filter:blur(3px) saturate(.78);background:#03100e61}
+body:has(#drawer[open]) #loadouts{visibility:hidden}
+#lobby-kit{position:absolute;bottom:2vh;left:var(--edge);padding:.62em 1em}
+body:not([data-state=network]) #lobby-kit{display:none}
+#online{max-height:84dvh;top:45%}
+#online h2,.panel h2{font-size:clamp(42px,6.4vh,86px)}
+@media(max-aspect-ratio:7/5){
+  :root{--title:39vw;--edge:3vw}
+  #rack{width:31vw}
+  #spec{width:23vw}
+  #rack .armory span{white-space:normal}
+  .deck nav button{padding-inline:.65em}
+  #kit-tabs button{width:10vw}
+}
+@media(max-height:650px),(max-width:950px){
+  :root{--unit:clamp(12px,min(1.6vw,2.65vh),16px);--edge:2.5vw;--title:min(39vw,75vh)}
+  .deck{top:2%;height:7%}
+  .identity{gap:.6em}
+  .identity span{padding-left:.6em}
+  #spec{width:24vw;right:2vw}
+  #rack{width:32vw}
+  #rack .armory span{white-space:normal}
+  #rack .armory b{font-size:1.26em;white-space:nowrap}
+  #rack .armory i{width:min(59%,26vh)}
+  #rack #fixed-gear button{padding:.25em .45em}
+  #kit-tabs button{width:11.2vw}
+  #kits>button{padding-inline:.52em}
+  #play-panel{left:4vw}
+  #play-panel .actions{margin-top:4vh}
+  #play-panel .multi,#kit-preview{padding:.5em}
+  #play-panel .primary{font-size:1.25em}
+  #kit-preview i{width:82%}
+  .strip{height:10%;padding-bottom:0}
+  .strip button,.altitude,#drag-hint{padding-inline:.78em}
+  #attributes{margin:1vh 0 3vh}
+  .attribute{height:5.4vh;margin-top:1vh;gap:.3em}
+  .attribute div{width:52%}
+  #equip,#save-kit{min-height:max(30px,7vh)}
+  #online{top:42%;max-height:82vh}
+}
+@media(max-height:490px),(max-width:740px){
+  .identity span,.altitude,#drag-hint,.map-info i,#play-panel .multi small,#play-panel #kit-name{display:none}
+  #profile{padding-right:.5em;max-width:11vw}
+  .system{gap:.4em}
+  .deck nav{left:44%;font-size:1em}
+  .deck nav button{padding:0 .45em;min-width:4em}
+  #kit-tabs button{width:14vw}
+  #play-panel .actions{font-size:1em;margin-top:2.8vh}
+  #play-panel .primary{font-size:1.44em}
+  #play-panel .cycle,#play-panel .primary{padding:0 .35em}
+  #kit-preview{height:12vh}
+  #rack h3{padding-bottom:.6vh;height:5vh}
+  #rack .armory b{font-size:1.15em}
+  #rack .armory{font-size:.85em}
+  #rack .armory i{width:min(55%,26vh)}
+  #weapon-name{font-size:1.27em}
+  #comparison{padding:0}
+  .attribute{height:max(20px,5.8vh);font-size:.94em}
+  .attribute div{width:48%}
+  #equip,#save-kit{font-size:1em}
+  .strip button{min-height:2em}
+}
+@media(max-aspect-ratio:1/1){
+  :root{--unit:clamp(13px,2vw,18px);--title:min(90vw,45vh)}
+  .deck{top:1%;height:5%}
+  .identity span{display:inline}
+  .deck nav{left:50%;top:100%;font-size:1.09em;justify-content:center;width:100%;background:#08141185}
+  #kit-tabs button{width:24vw}
+  #profile{max-width:36vw}
+  #play-panel{left:5%;bottom:9%;top:auto;transform:none}
+  #play-panel .actions{font-size:1.14em}
+  #kit-preview{height:8vh}
+  #rack,#spec{top:auto;bottom:9%;transform:none;background:#07110fec;padding:1.7vw;height:37vh}
+  #rack{width:53%;left:2%}
+  #spec{width:43%;right:2%}
+  #rack h3{height:3.4vh;padding:0;font-size:1em}
+  #rack .armory{height:6.6vh;font-size:.82em}
+  #rack .armory b{font-size:1.23em}
+  #rack .armory i{width:min(56%,14.5vh)}
+  #primaries{gap:.46vh;margin:0}
+  #rack #fixed-gear button{height:7.3vh;font-size:.8em}
+  #rack #fixed-gear i{width:min(11vh,100%)}
+  #spec h2{font-size:1.24em}
+  #comparison{font-size:.84em}
+  .attribute{height:3.3vh;margin-top:.7vh;font-size:.92em}
+  #attributes{margin-bottom:1.6vh}
+  .spec-tools{position:static;margin-top:.6vh}
+  #inspect-side{display:none}
+  #equip,#save-kit{min-height:4vh}
+  .strip{height:8%}
+  #play-tools+.map-info,.editing .map-info,#drag-hint{display:none}
+  .strip button{padding-inline:.6em}
+  .editing #flight{background:linear-gradient(0deg,#041211 6%,transparent 48%)}
+  #home .title-shadow{background:linear-gradient(0deg,#051312 4%,transparent 73%)}
+  #online{max-height:84dvh;top:43%}
+}
+@media(prefers-reduced-motion:reduce){*,*:after{transition-duration:0s!important;animation-duration:0s!important}}
+#active-kit{font:500 .88em var(--body);letter-spacing:.01em;text-transform:none;white-space:nowrap;text-overflow:ellipsis;max-width:12vw;overflow:hidden}
+#active-kit:before{content:'›';margin-right:.75em}
+#home:not(.editing) #active-kit{display:none}
+#equip:disabled kbd{display:none}
+#equip:disabled span:before{content:'✓';margin-right:.68em}
+#stage-status{color:#dadfd5;font-size:.84em;background:none}
+#stage-status:not(:empty):before{content:'';display:inline-block;width:.6em;height:.6em;background:var(--orange);transform:rotate(45deg);margin-right:.75em}
+.map-info i{filter:saturate(.48)}
+#stage-status:empty{display:none}
+@media(max-width:1100px),(max-aspect-ratio:7/5){
+ #active-kit{display:none}
+ #spec{background:#0b1616c7;padding:1vw}
+}
+@media(max-aspect-ratio:1/1){
+ #spec{background:#07110ff2}
+ #play-panel .wordmark{filter:drop-shadow(0 2px 6px black)}
+ #spec,#rack{padding:1.5vw}
+ .strip{padding-bottom:env(safe-area-inset-bottom)}
+}
+@media(max-aspect-ratio:1/1) and (max-height:700px){
+ #rack .armory{font-size:10px}
+ #rack .armory span{line-height:1}
+ #rack .armory b{font-size:12px}
+ #rack .armory i{width:48%}
+ #rack #fixed-gear button{height:6.8vh}
+ #spec{font-size:11.5px}
+ #attributes{margin:0 0 1vh}
+ #equip,#save-kit{min-height:4.4vh}
+ #kit-tabs button{width:23vw}
+ .deck nav button{font-size:.92em}
+}
+
+#skip-entry{position:absolute;bottom:5vh;right:var(--edge);background:#071414da;color:var(--ice);border:1px solid #e9f5ed66;padding:.8em 1.3em}
+#home.departing{pointer-events:none}
+#home.departing #plate{transform:scale(1.115)}
+@media(max-width:370px){
+ .editing .strip button{padding-inline:.4em;font-size:.93em}
+ .editing .strip kbd{display:none}
+}
+
+@media(max-width:900px),(pointer:coarse){
+ #rack .armory[aria-pressed=true]:after{top:.42em;right:.47em;width:.74em;height:.74em;box-shadow:0 0 0 1px #fff}
+ #rack .armory span{width:44%}
+ #rack .armory i{margin-right:.7em;width:min(50%,24vh)}
+ .strip{background:#061211df}
+}
+@media(pointer:coarse){.deck{top:max(8px,1.55vh)}.deck .system{min-height:0}.deck .system button{min-height:0}}
+
+#home.fingers #flight kbd{display:none}
+.fingers #previous-kit:before,.fingers #next-kit:before{content:'‹';font:600 1.45em var(--body);line-height:1}
+.fingers #next-kit:before{content:'›'}
+.fingers #kits>button{width:10vw;max-width:3.1em;padding:0}
+.fingers .strip button{min-width:min(16vw,6em);min-height:2.7em}
+.fingers #compare[aria-pressed=true]{color:#ffb76f}
+@media(max-width:370px){
+ #rack h3{font-size:.86em;white-space:nowrap;letter-spacing:.025em}
+ #manage svg{display:none}
+ #rack #fixed-gear .sensor{left:64%;height:66%;width:67%}
+ #kit-tabs button{font-size:.87em;width:25vw;padding-inline:1px}
+}
+
+@media(max-width:1150px){
+ #quick-equip kbd{display:none}
+}

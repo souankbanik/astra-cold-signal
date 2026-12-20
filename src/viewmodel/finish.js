@@ -14,8 +14,8 @@ async function material(kind, exposure) {
   const loader = new T.TextureLoader()
   const file = kind === 'cerakote' ? 'alloy' : kind
   const [surface, normalMap] = await Promise.all([
-    loader.loadAsync(root + file + '.webp'),
-    loader.loadAsync(root + file + '-n.webp'),
+    loader.loadAsync(asset(root + file + '.webp')),
+    loader.loadAsync(asset(root + file + '-n.webp')),
   ])
   for (const t of [surface, normalMap]) {
     t.wrapS = t.wrapT = T.RepeatWrapping
@@ -100,7 +100,7 @@ export async function loadModel(parts) {
   const exposure = { value: null }
   const [bytes, cerakote, twill, leather, rime, arsenal] = await Promise.all([
     packageBytes('arc7'), material('cerakote', exposure), material('twill', exposure), material('leather', exposure),
-    new T.TextureLoader().loadAsync(root + 'rime.webp'), packageBytes('arsenal'),
+    new T.TextureLoader().loadAsync(asset(root + 'rime.webp')), packageBytes('arsenal'),
   ])
   rime.wrapS = rime.wrapT = T.RepeatWrapping
   rime.anisotropy = 4
@@ -110,7 +110,7 @@ export async function loadModel(parts) {
     led: new T.MeshBasicMaterial({ name: 'ARC / lights', vertexColors: true }),
   }
   const decals=unpack(bytes,parts,materials).concat(unpack(arsenal,parts,materials))
-  return { decals, materials }
+  return { decals, materials, rime }
 }
 
 function unpack(bytes,parts,materials){

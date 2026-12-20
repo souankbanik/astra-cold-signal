@@ -46,7 +46,6 @@ body[data-state=network] .title-shadow{background:linear-gradient(90deg,#030d14e
 .team-row.mine{background:#e7eeed;color:#101e27}
 .team-row.vacant{color:#a4b4bd}
 #waiting{margin:1.2em 0}
-#loading-cancel{margin-top:2em;font-size:19px}
 #touch.showScores>*{visibility:hidden}
 button.team-row{width:100%;font:inherit;text-transform:none;letter-spacing:normal;text-align:left}
 button.team-row[aria-pressed=true]{background:#fc7744;color:#08141d}

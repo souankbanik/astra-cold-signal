@@ -21,10 +21,11 @@ files.update(["START_HERE.md", "README.md", ".gitignore", "index.html", "package
               "opengame.json", "render.yaml", "vercel.json",
               "package-lock.json", "vite.config.js", "tools/fflate-LICENSE.txt",
               "tools/narration/package.json", "tools/narration/package-lock.json",
-              "qa/review/main-intro.jpg"])
+              "qa/review/main-intro.jpg", "qa/review/motion.md", "qa/review/experience.md",
+              "qa/review/technical.md", "qa/review/visual.md"])
 for folder in ["src", "api", "server", "tests", "qa", "tools"]:
     collect(folder, {".js", ".mjs", ".css", ".html", ".py", ".md"})
-collect("public", {".webp", ".jpg", ".svg", ".png", ".mesh", ".bin", ".ogg", ".webmanifest", ".md", ".txt"})
+collect("public", {".glb", ".webp", ".jpg", ".svg", ".png", ".mesh", ".bin", ".ogg", ".webmanifest", ".md", ".txt"})
 collect("art", {".jpg", ".json", ".png", ".md"})
 collect("tools/field-recordings", {".mp3"})
 collect("tools/narration/tdm", {".wav"})

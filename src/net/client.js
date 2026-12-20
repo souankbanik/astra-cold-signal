@@ -70,7 +70,7 @@ export class Connection {
   async open(request,direct){
     this.request=request
     const offline=roomServer?'Room server unavailable. Try again or use Direct.':'No room server at this address. Use Direct or open the shared game server.'
-    this.watch=setTimeout(()=>this.fail(direct?'Direct connection timed out. Check the code, or use the shared server.':offline),direct?18500:roomServer?105000:7000)
+    this.watch=setTimeout(()=>this.fail(direct?'Direct connection timed out. Check your connection and room code.':offline),direct?18500:roomServer?105000:7000)
     try{
       if(!direct){
         if(!location.host)return this.fail('Open the same server link as your friend to join this room.')
@@ -103,7 +103,7 @@ export class Connection {
         if(host&&this.connected&&err.type==='peer-unavailable')return
         if(this.connected&&['network','disconnected','socket-error','socket-closed'].includes(err.type))return
         this.fail(err.type==='peer-unavailable'?'Room unavailable. Check the code and keep the host window open.':
-          'Direct connection unavailable. Try again or use the shared room server.')
+          'Direct connection unavailable. Check your connection and try again.')
       })
       node.on('disconnected',()=>{
         if(!this.closed&&this.connected&&host)setTimeout(()=>{
@@ -135,7 +135,7 @@ export class Connection {
           this.links.add(link)
           link.on('open',()=>this.begin(text=>{if(link.open)link.send(text)}))
           link.on('data',data=>this.receive(data))
-          link.on('error',()=>this.fail('Direct connection failed. Try the shared server.'))
+          link.on('error',()=>this.fail('Direct connection failed. Check that the host is online and try again.'))
           link.on('close',()=>this.fail('The host closed the room or the connection was lost.'))
         }
       })

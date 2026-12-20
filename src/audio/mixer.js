@@ -102,7 +102,20 @@ export class Mixer {
     this.helicopter=lane(c,0,this.low)
     this.airPan=c.createStereoPanner()
     this.airPan.connect(this.helicopter)
+    // Band-limited breath through the mask. A short random source avoids
+    // a perceptible loop while keeping the cue on the normal effect bus.
+    const hiss=c.createBuffer(1,Math.floor(c.sampleRate*1.37),c.sampleRate)
+    const samples=hiss.getChannelData(0)
+    let low=0,mid=0
+    for(let i=0;i<samples.length;i++){
+      const t=i/samples.length,air=Math.random()*2-1
+      low+=.038*(air-low)
+      mid+=.182*(air-mid)
+      samples[i]=(mid-low)*Math.sin(Math.PI*t)**1.4*(1-t)*.87
+    }
+    this.bank.set('breath',hiss)
     this.configure()
+    this.screen(this.current)
     const pending=Array.from(this.raw.keys())
     const pump=async()=>{while(pending.length)await this.decode(pending.shift())}
     this.ready=Promise.all([this.preload(),pump(),pump(),pump()])
@@ -138,6 +151,7 @@ export class Mixer {
     this.current=next
     if(!this.ctx)return
     const t=this.ctx.currentTime
+    this.ambient.gain.cancelScheduledValues(t)
     const play=next==='playing',menu=next==='menu',pause=next==='paused'
     if(!play){
       this.guns.clear()
@@ -146,9 +160,11 @@ export class Mixer {
       this.tone=19000;this.focusUntil=-1
       gainTo(this.ambient,menu?.68:pause?.31:next==='loading'?.58:0,t,.18)
       gainTo(this.combat,0,t,.18)
-      gainTo(this.helicopter,0,t,.15)
+      const cabin=menu||next==='network',ramp=next==='loading'
+      gainTo(this.helicopter,ramp?.095:cabin?.035:0,t,.26)
+      this.airPan.pan.setTargetAtTime(cabin?-.22:0,t,.19)
       gainTo(this.gust,0,t,.12)
-      gainTo(this.air,menu?.054:.08,t,.14)
+      gainTo(this.air,ramp?.29:cabin?.109:.08,t,.32)
     }else{
       gainTo(this.air,.207,t,.34)
       this.tempo=0
@@ -187,8 +203,18 @@ export class Mixer {
   focus(seconds){
     this.focusUntil=Math.max(this.ctx.currentTime+seconds,this.focusUntil)
   }
+  staging(name,amount=.25,pan=0,rate=1){
+    if(!this.ctx||this.settings.muted||!['loading','menu','network'].includes(this.current)&&!(name==='rack'&&this.current==='playing'))return
+    if(amount>.2&&this.current!=='playing'){
+      const t=this.ctx.currentTime,g=this.ambient.gain
+      g.cancelScheduledValues(t)
+      g.setTargetAtTime(.33,t,.045)
+      g.setTargetAtTime(this.current==='network'?0:.6,t+.31,.25)
+    }
+    this.play(name,amount,rate*(.96+.08*Math.random()),pan)
+  }
   ui(name){
-    if(this.ctx)this.play(name,name==='hover'?.18:.41,1,0,this.master)
+    if(this.ctx)this.play(name,name==='hover'?.14:.32,.956+Math.random()*.088,0,this.master)
   }
   event(e,p){
     if(!this.ctx)return

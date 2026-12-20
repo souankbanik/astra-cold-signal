@@ -1,0 +1,68 @@
+/* The aircraft, weather and skinned operator keep moving behind the briefing. */
+body[data-state=loading] #stage-status{display:none}
+#loading{
+  --inset:clamp(22px,5.35vw,155px);
+  padding:4.6vh var(--inset) 5.6vh;
+  display:grid;grid-template-rows:auto 1fr auto;
+  background:linear-gradient(0deg,#02090bfa 1%,#031015db 12%,transparent 35%),
+    linear-gradient(90deg,#041012ee 0%,#051317c4 26%,#04111380 42%,transparent 60%),
+    linear-gradient(180deg,#010b10bb,transparent 20%);
+  color:#f2f4f1;text-shadow:0 2px 7px #02131680;
+  font:600 clamp(14px,min(1.35vw,2.45vh),31px)/1.1 var(--heading);
+  letter-spacing:.075em;text-transform:uppercase
+}
+.drop-header,.drop-mode,.drop-alt,.drop-intel,.drop-status{display:flex;align-items:center}
+.drop-header{gap:1.05em}
+.drop-header svg{width:2.25em;height:1.5em}
+.drop-header i,.drop-alt i{width:1px;height:1em;background:#d1e1e47a}
+.drop-header span,.drop-alt,#drop-kit{font:500 .73em var(--mono);color:#cedadd;letter-spacing:.075em}
+#loading-cancel{margin-left:auto;font-size:.9em;min-height:42px}
+#loading-cancel kbd{font-size:.75em;padding:.28em .54em}
+.drop-brief{align-self:center;margin-top:-2vh;animation:brief-in .32s cubic-bezier(.2,.68,.2,1) both}
+.drop-mode{gap:.8em;color:var(--orange);font-weight:700;letter-spacing:.135em}
+.drop-mode svg{width:1.28em;height:1.28em}
+#drop-size{border-left:1px solid #ffffff61;padding-left:.95em;color:#edf5f7;letter-spacing:.08em}
+.drop-brief h2{margin:.12em 0 .21em -.022em;font:800 min(8.1vw,15vh)/.97 var(--heading);letter-spacing:-.016em}
+.drop-alt{gap:1.05em;font-size:.86em;color:#dce8e9}
+.drop-alt svg{width:1.9em;height:1.1em}
+.drop-alt,.drop-mode b{text-transform:none}
+.drop-profile{display:block;width:min(39vw,72vh);height:auto;margin-top:4vh;stroke-width:1.1;color:var(--orange);overflow:visible}
+#drop-plane{transition:transform .47s cubic-bezier(.2,.65,.3,1)}
+.drop-beacon{transform-origin:462px 42px;animation:beacon 1.8s ease-out infinite}
+.drop-status{font-size:1.1em;font-weight:700;gap:.8em;letter-spacing:.11em}
+.drop-status i{width:.67em;height:.67em;background:var(--orange);transform:rotate(45deg);animation:transmit 1.35s ease-in-out infinite}
+#drop-percent{margin-left:auto;font:500 1.04em var(--mono);letter-spacing:.02em}
+#loading-line{height:clamp(3px,.52vh,7px);background:#c0dadd38;margin:.78em 0 1em;position:relative}
+#loading-line b{height:100%;display:block;background:var(--orange);box-shadow:0 0 14px #ff7f2644;transition:width .31s cubic-bezier(.2,.65,.3,1);position:relative}
+#loading-line b:after{content:"";position:absolute;inset:0 0 0 auto;width:2.5em;background:linear-gradient(90deg,transparent,#ffdb9e)}
+#loading-line:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 calc(5% - 2px),#041216 0 5%)}
+.drop-intel{gap:1.15em}
+.drop-intel span{flex:none;color:var(--orange);font-size:.9em;letter-spacing:.105em;font-weight:700}
+#loading-tip{color:#d4dfe1;font:500 clamp(14px,min(1.08vw,1.92vh),24px)/1.35 var(--body);letter-spacing:.01em;text-transform:none;overflow-wrap:anywhere}
+#drop-kit{margin-left:auto;flex:none}
+@keyframes transmit{50%{opacity:.5;transform:rotate(135deg) scale(.77)}}
+@keyframes beacon{from{opacity:1;transform:scale(.55)}to{opacity:0;transform:scale(1.85)}}
+@keyframes brief-in{from{opacity:.5;transform:translateX(-1.2em)}}
+@media(max-aspect-ratio:6/5){
+  #loading{padding-top:2.5vh;padding-bottom:4vh;background:linear-gradient(0deg,#020b0d 1%,#031217db 25%,transparent 57%,transparent 86%,#061115b5)}
+  .drop-brief{align-self:end;margin-bottom:5vh}
+  .drop-brief h2{font-size:min(14vw,10vh)}
+  .drop-profile,#drop-kit,.drop-header span,.drop-header i,.drop-header strong{display:none}
+  .drop-header svg{filter:drop-shadow(0 1px 4px #000)}
+  .drop-intel{display:block}
+  #loading-tip{margin-top:.4em}
+  .drop-alt{font-size:clamp(10px,2.5vw,15px);gap:.7em}
+}
+@media(max-height:540px){
+  #loading{padding-top:2vh;padding-bottom:4vh}
+  .drop-profile,#drop-kit{display:none}
+  #loading-line{margin:.55em 0 .7em}
+  #loading-tip{font-size:13px}
+  .drop-header{gap:.8em}
+  .drop-brief{margin:0;align-self:center}
+  .drop-brief h2{font-size:min(8.2vw,12vh)}
+}
+@media(pointer:coarse){#loading-cancel kbd{display:none}}
+#loading.still *{animation:none;transition:none}
+@media(prefers-reduced-motion:reduce){#loading *{animation:none;transition:none}}
+

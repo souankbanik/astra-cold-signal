@@ -1,13 +1,21 @@
 ASTRA / Cold Signal — Team Deathmatch
 Third-party materials and software
 
-Kestrel Ridge and its actors, aircraft, interface, original level and effects are authored for this game.
-The title art and two alpine backdrops were generated with the built-in OpenAI image tool.
+Kestrel Ridge and its in-match actors, aircraft, interface, original level and effects are authored for this game.
+The cargo hold plate (adapted from a supplied reference), title art and two alpine backdrops were generated with the built-in OpenAI image tool.
 ElevenLabs Sound Effects v2 supplied Whiteout wind, snow steps and rifle reload foley.
 The score and remaining effects are synthesized locally. Radio performances are generated
 with Kokoro-82M (bf_emma) and processed with the project's own field-radio effects.
 https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX
 Direct rooms use PeerJS for connection signaling. https://peerjs.com/
+
+Staging operator based on Military tactical suit (LowPolyGameReady) by DanlyVostok
+https://sketchfab.com/3d-models/military-tactical-suit-lowpolygameready-ef698ce36b1545a78ce592dd3db4c7ed
+https://creativecommons.org/licenses/by/4.0/ (CC BY 4.0)
+Web-optimized GLB via https://github.com/cktang88/3d-fps
+ASTRA adds winter finish, headgear, gear, posing, animation and weapon mounts.
+Rifle movement adapted from Sam Lazarus / Rokoko free gun animations
+https://www.rokoko.com/resources/rokoko-mocap-11-free-gun-animations
 
 Ground textures adapted from Poly Haven under CC0 1.0
 https://polyhaven.com/a/hangar_concrete_floor

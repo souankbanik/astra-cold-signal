@@ -6,6 +6,8 @@
 <body style="background:#17222e;margin:0">
 <script type="module">
   import * as T from 'three'
+  import {renderPulse} from './pulse.js'
+  import {fittings} from '../../src/staging/fittings.js'
   import {createViewmodel} from '../../src/viewmodel/index.js'
   import {loadReflection} from '../../src/world/reflections.js'
 
@@ -22,6 +24,7 @@
   atlas.width=640;atlas.height=1152
   const g=atlas.getContext('2d')
   const root=vm.scene.getObjectByName('ARC / motion')
+  fittings(Object.fromEntries(root.children.filter(o=>o.isGroup).map(o=>[o.name.slice(6),o])))
   const camera=new T.OrthographicCamera(-1,1,1,-1,.1,500)
   vm.scene.environment=probe.texture
   for(let id=0;id<4;id++){
@@ -33,18 +36,19 @@
     for(const object of root.children)if(object.visible&&object.isGroup)bounds.expandByObject(object)
     const center=bounds.getCenter(new T.Vector3())
     const span=bounds.getSize(new T.Vector3())
-    const w=Math.max(span.z,span.y*640/288)*.54
+    const w=Math.max(span.z,span.y*640/288)*.545
     camera.left=-w;camera.right=w
     camera.top=w*288/640;camera.bottom=-camera.top
-    camera.position.copy(center).add(new T.Vector3(-135,39,45))
+    camera.position.copy(center).add(new T.Vector3(-135,22,24))
     camera.lookAt(center)
-    camera.rotateZ(-.085)
+    camera.rotateZ(-.034)
     camera.updateProjectionMatrix()
     vm.scene.environmentIntensity=.94
     r.render(vm.scene,camera)
     g.drawImage(r.domElement,0,id*288)
   }
   document.body.replaceChildren(atlas)
+  window.pulse=renderPulse(r,probe.texture)
   window.atlas=atlas.toDataURL('image/webp',.92)
 </script>
 </body></html>

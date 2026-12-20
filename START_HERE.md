@@ -155,7 +155,7 @@ These steps assume the **full editable source** and a Render account. The source
 1. Extract the source ZIP. Run section 2. Confirm `npm run build` and `npm start` work.
 2. Create a private repository on a Git provider supported by Render, or use one the owner supplies. Open the folder containing the root package.json in GitHub Desktop or your Git client. Publish the extracted project files, not a single ZIP in the repository.
 3. Include `src/`, `server/`, `public/`, `index.html`, `package.json`, `package-lock.json`, `vite.config.js` and the docs. Keep `tests/`, `tools/`, `qa/` and original art for future development. Review the staged file list. Exclude dependencies, generated releases, local secrets, temporary test captures and tunnel configuration.
-4. Confirm the remote contains `public/viewmodel/arc7.mesh`, `public/opposition/korva-occlusion.bin`, `public/terrain/weather.png`, `public/art/cold-signal.webp` and the audio folders. The browser needs real binary files. Case matters on Linux.
+4. Confirm the remote contains `public/art/rook.glb`, `public/art/kestrel-hold.webp`, `public/art/arsenal.webp`, `public/art/pulse.webp`, `public/viewmodel/arc7.mesh`, `public/opposition/korva-occlusion.bin`, `public/terrain/weather.png`, `public/art/cold-signal.webp` and the audio folders. The browser needs real binary files. Case matters on Linux.
 
 ### B. Create the service
 
@@ -335,6 +335,7 @@ Room codes are invitations, not user accounts or private authentication. Anyone 
 | [src/opposition](src/opposition), [src/viewmodel](src/viewmodel) | Animated visible team actors and the first-person rig. Friendly colors are relative to the local player. |
 | [src/airlift](src/airlift), [src/reactive](src/reactive) | Opening flyover, animated pennants and local decorative props. Prop movement is cosmetic and can differ between clients. |
 | [src/audio/mixer.js](src/audio/mixer.js) | Web Audio routing, positioned effects, score, radio and menu cues. |
+| [src/staging](src/staging), [loadouts](src/interface/loadouts.js) | Operator, gear, motion mixer, grip constraints, camera and local presets. See [motion notes](qa/review/motion.md) and [review scripts](qa/staging). |
 | [public](public), [src/assets.js](src/assets.js) | Finished textures, meshes, audio and notices. Portable builds map the same URLs to embedded content. |
 | [tests](tests), [qa](qa), [tools](tools) | Automated tests, browser and art review harnesses, asset generators and packaging. Some older visual studies are development references. |
 
