@@ -24,7 +24,16 @@ The operator, weapons and attachments render in real time against the aircraft p
 
 ### Cold Signal Whiteout
 
-The first team to reach 12 triggers a 25-second blizzard. Another starts at 26. The two relays use opposite ends of the ridge. If the thresholds overlap, the second event waits for the first to end. A short private match only triggers the thresholds it reaches before the winning point.
+Either team can trigger a 25-second blizzard by reaching the scores below. The host's score limit determines the timing. The room setup and loading screen show the two scores for the selected match.
+
+| Score limit | First Whiteout | Second Whiteout |
+| --- | ---: | ---: |
+| 10 (default 1v1) | 3 | 7 |
+| 20 (default 2v2) | 6 | 13 |
+| 30 | 9 | 20 |
+| 40 (default 4v4) or 50 | 12 | 26 |
+
+The two relays use opposite ends of the ridge. If the thresholds overlap, the second event waits for the first to end. A win or timeout ends the match immediately.
 
 Watch for the cyan beam at Alpha Yard, Relay Bravo or Generator. Pulse outlines enemies through walls and snow for 4.5 seconds and disrupts nearby enemies in sight. Hold the marked area for four uninterrupted seconds without enemies inside. A capture gives your team three points and instantly recharges Pulse. For ten seconds, Signal Overclock gives the entire team 20% faster fire and 40% faster reload progress. The winning point ends the match immediately.
 
@@ -68,7 +77,8 @@ Each opposing elimination gives your team one point. Friendly fire is off. Reach
 | Move / look | WASD / mouse | Left / right stick |
 | Fire / aim | Left click / hold right click | RT / LT |
 | Toggle aim | X | LT with Toggle aim enabled |
-| Sprint / slide | Shift / C while sprinting | Left stick click / B |
+| Sprint / slide | Shift in any direction / C while sprinting | Full stick or LS / B |
+| Cancel slide | C again or Space | B again or A |
 | Crouch / jump | C or Ctrl / Space | B / A |
 | Reload / thermal Pulse | R / Q or E | X / LB |
 | Primary / sidearm | 1 / 2 or mouse wheel | Y to swap |
@@ -78,7 +88,7 @@ Each opposing elimination gives your team one point. Friendly fire is off. Reach
 
 If the browser blocks pointer lock, drag to look and hold G to fire. Strike or draw your pistol to cancel a reload. You keep the rounds left in each magazine.
 
-On touchscreens, use the left stick to move and the right side to look. Slide on Fire to adjust your view. Tap the radar to show scores and tap again to close. Use Swap and Strike during a fight. Tap a weapon during respawn to change the primary for that round. Landscape is recommended.
+On touchscreens, use the left stick to move and the right side to look. Push the stick fully in any direction to sprint. Tap Slide during a sprint, then tap it again or jump to cancel. Slide on Fire to adjust your view. Tap the radar to show scores and tap again to close. Use Swap and Strike during a fight. Tap a weapon during respawn to change the primary for that round. Landscape is recommended.
 
 ## Development
 

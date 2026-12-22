@@ -7,7 +7,12 @@ export const sites=[
   {name:'Generator',x:-7.4,z:14.2}
 ]
 export const RADIUS=3.1, DURATION=25, HOLD=4, SCAN=4.5
-const thresholds=[12,26]
+// Scale the two Whiteouts down for short rounds, keeping the original
+// 12/26 timing for full-length games. The host can override team defaults.
+export function whiteoutScores(goal){
+  const limit=Math.min(goal,40)
+  return [Math.round(limit*.30),Math.round(limit*.65)]
+}
 export function newSignal(){
   return {wave:0,site:-1,end:0,owner:-1,holding:-1,progress:0,contested:false,overclock:0}
 }
@@ -27,6 +32,7 @@ export function inZone(p,site){
 // so the first fight gets its full 25 seconds and each relay pays out once.
 export function tickSignal(sim){
   const s=sim.signal
+  const thresholds=sim.whiteoutScores
   if(s.wave<thresholds.length&&sim.time+1e-7>=s.end&&Math.max(sim.score[0],sim.score[1])>=thresholds[s.wave]){
     // The two southern sites share an approach. Switch ends on the second
     // storm so neither squad has its own side of the ridge twice.

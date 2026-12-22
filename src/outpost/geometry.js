@@ -90,12 +90,16 @@ export class Workshop {
   }
   frame(zone = 'yard') { return new Frame(this, zone, new Matrix4()) }
   finish(parent) {
+    for(const _ of this.finishBatches(parent)){ /* synchronous tool path */ }
+  }
+  *finishBatches(parent) {
     for (const [name, batch] of this.batches) {
       const mesh = batch.finish(this.materials[batch.kind])
       mesh.name = 'Outpost / ' + name
       parent.add(mesh)
+      this.batches.delete(name)
+      yield
     }
-    this.batches.clear()
   }
 }
 

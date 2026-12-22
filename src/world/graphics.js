@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {asset} from '../assets.js'
-import {createOutpost} from '../outpost/index.js'
+import {pending} from '../loading.js'
+import {prepareOutpost} from '../outpost/index.js'
 import {createSentinel} from '../opposition/index.js'
 import {createViewmodel} from '../viewmodel/index.js'
 import {createAirlift} from '../airlift/index.js'
@@ -27,20 +28,31 @@ export function rendererId(renderer) {
   return info?gl.getParameter(info.UNMASKED_RENDERER_WEBGL):''
 }
 
-// WebGL uploads can trigger synchronous image decoding on first draw.
-// Ask the browser to decode unique images while shader programs link.
-function decodeSurfaces(terrain,scene,weapon) {
-  const images=new Set()
-  const add=tex=>{if(tex?.image?.decode)images.add(tex.image)}
+// Yield between CPU-heavy batches without imposing a frame of delay on
+// every batch. The browser can paint, process a cancel or accept a turn.
+const yieldTask=()=>globalThis.scheduler?.yield?.()??new Promise(resolve=>setTimeout(resolve,0))
+
+async function uploadSurfaces(renderer,terrain,scene,weapon,progress){
+  const textures=new Set(Object.values(terrain))
   const scan=object=>{
     const m=object.material
     if(!m)return
-    add(m.map);add(m.normalMap);add(m.roughnessMap);add(m.userData?.surface)
+    for(const t of [m.map,m.normalMap,m.roughnessMap,m.emissiveMap,m.userData?.surface]){
+      if(t?.image&&!t.isRenderTargetTexture)textures.add(t)
+    }
   }
-  for(const tex of Object.values(terrain))add(tex)
-  scene.traverse(scan);weapon.traverse(scan)
-  // A browser can decline the hint. The normal texture upload is the fallback.
-  return Promise.allSettled(Array.from(images,image=>image.decode()))
+  scene.traverse(scan)
+  weapon.traverse(scan)
+  let i=0,start=performance.now()
+  for(const t of textures){
+    renderer.initTexture(t)
+    i++
+    if(performance.now()-start>9){
+      progress(.73+.09*i/textures.size)
+      await yieldTask()
+      start=performance.now()
+    }
+  }
 }
 
 export class Graphics {
@@ -79,25 +91,33 @@ export class Graphics {
     T.DefaultLoadingManager.setURLModifier(asset)
     const {renderer,scene,level}=this
     progress(.1)
-    const assets=loadTerrain()
+    const assets=pending(loadTerrain())
     const probe=loadReflection().catch(()=>null)
     const vm=this.vm=createViewmodel()
-    // Decode the shared suit atlases and dropship textures alongside the terrain.
+    pending(vm.ready)
+    await yieldTask()
+    progress(.15)
     this.airlift=createAirlift(scene)
-    const yieldFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve))
-    await yieldFrame()
+    await yieldTask()
     for(let i=0;i<8;i++){
       this.pools[i%2].push(this.createUnit(i%2))
-      if(i===1||i===4)await yieldFrame()
+      if(i===0||i===1||i===4){
+        progress(.18+i*.02)
+        await yieldTask()
+      }
     }
-    await yieldFrame()
-    const world=this.world=createOutpost(scene)
+    let sections=0
+    const world=this.world=await prepareOutpost(scene,()=>{
+      progress(.27+.17*(1-Math.exp(-(++sections)*.18)))
+      return yieldTask()
+    })
     this.sun=addSun(scene,renderer,level)
     this.outpostChunks=world.group.children.filter(o=>o.isMesh&&o.name.startsWith('Outpost / '))
     for(const mesh of this.outpostChunks){
       mesh.geometry.computeBoundingBox()
       mesh.matrixAutoUpdate=false // station vertices are built in world space
     }
+    progress(.45)
     const terrain=await assets
     this.terrain=terrain
     // Limit oblique texture taps on the automatic integrated-GPU path.
@@ -109,13 +129,13 @@ export class Graphics {
       }
     }
     this.configureFiltering()
-    await yieldFrame()
+    await yieldTask()
     const sky=createSky(scene,terrain)
     makeGround(scene,terrain)
     progress(.46)
-    const [cached]=await Promise.all([probe,world.ready,vm.ready,this.airlift.ready])
+    const [cached]=await Promise.all([probe,world.ready,vm.ready,this.airlift.ready,this.pools[0][0].ready])
     progress(.6)
-    const decoded=decodeSurfaces(terrain,scene,vm.scene)
+    await yieldTask()
     this.reflections=cached??bakeReflections(renderer,scene,new T.Vector3(.2,2.25,15.8),level)
     if(cached)scene.environment=cached.texture
     vm.scene.environment=scene.environment
@@ -125,26 +145,28 @@ export class Graphics {
     this.reactive=createReactive(scene,world)
     this.grade=new Grade(renderer,level,terrain)
     this.resize()
-    progress(.78)
-    await yieldFrame()
+    progress(.68)
+    await yieldTask()
     this.camera.position.set(world.start.x,1.635,world.start.z)
     this.camera.rotation.x=.042
     this.camera.updateMatrixWorld()
     this.effects.light.visible=level>1
     renderer.setRenderTarget(this.grade.world)
-    const worldPrograms=renderer.compileAsync(scene,this.camera)
+    const worldPrograms=pending(renderer.compileAsync(scene,this.camera))
     renderer.setRenderTarget(this.grade.layer)
-    const closePrograms=renderer.compileAsync(vm.scene,vm.camera)
-    renderer.setRenderTarget(null)
-    await Promise.all([worldPrograms,closePrograms,decoded])
+    const closePrograms=pending(renderer.compileAsync(vm.scene,vm.camera))
+    const postPrograms=pending(this.grade.compile())
+    progress(.73)
+    await uploadSurfaces(renderer,terrain,scene,vm.scene,progress)
+    progress(.82)
+    await Promise.all([worldPrograms,closePrograms,postPrograms])
     progress(.92)
     return world
   }
-  warmUp(sim){
+  async warmUp(sim,progress=()=>{}){
     // CompileAsync links programs, but some drivers wait until first draw
     // to specialize them. Exercise the rare passes behind the loading screen.
     if(this.warmed)return
-    this.warmed=true
     const {signal,renderer,effects,vm}=this
     const sample=this.units.values().next().value
     if(!sample)return
@@ -165,16 +187,21 @@ export class Graphics {
     renderer.setScissorTest(true)
     renderer.setScissor(0,0,8,8)
     renderer.render(this.scene,this.camera)
+    progress(.955)
+    await yieldTask()
     for(const weapon of [1,2,3,0]){
       vm.update(0,{weapon,ads:1,shot:.01,ammo:p.ammo})
       renderer.render(vm.scene,vm.camera)
     }
     renderer.setScissorTest(false)
     renderer.setRenderTarget(null)
+    progress(.978)
+    await yieldTask()
     effects.reset()
     sample.thermal.frustumCulled=true
     sample.thermal.visible=signal.wave.visible=signal.beacon.visible=false
     this.sync(sim,0)
+    this.warmed=true
   }
   createUnit(variant){
     const unit=createSentinel(variant)
@@ -287,18 +314,23 @@ export class Graphics {
     const t=sim.time, motion=settings.motion, storm=this.signal.update(sim)
     const fall=p.death>=0?clamp(p.death*1.65):0
     const head=this.eye.set(p.x,p.y+playerHeight(p),p.z)
-    const walk=p.move*(1.-p.ads*.79)*(1.-p.slide)*motion
-    const damage=Math.exp(-p.hurt*3.6), rush=p.sprint
-    const roll=Math.cos(p.bob)*walk*.005
-    const lean=(Math.cos(p.yaw)*p.vx-Math.sin(p.yaw)*p.vz)*.0022*motion
+    const hip=1-p.ads
+    const walk=p.move*hip*(1-p.slide)*motion
+    const damage=Math.exp(-p.hurt*4.1)*(.42+.58*p.impactPower)
+    const rush=p.sprint*p.move
+    const lateral=clamp((Math.cos(p.yaw)*p.vx-Math.sin(p.yaw)*p.vz)/5,-1,1)
+    const roll=Math.cos(p.bob)*walk*.004
+    const lean=lateral*.014*motion*hip
     camera.position.copy(head)
-    camera.position.y+=Math.sin(p.bob*2)*walk*(.017+.014*rush)-p.landing*.064*motion
+    camera.position.y+=Math.sin(p.bob*2)*walk*(.012+.011*rush)-p.landing*.041*motion*hip
     if(fall)camera.position.y=mix(camera.position.y,p.y+.33,fall)
-    const trauma=motion*damage*.012
-    camera.rotation.set(p.pitch+p.kick+Math.sin(t*69)*trauma+fall*.23,
-      p.yaw+p.kickYaw+Math.cos(t*58)*trauma,roll-lean+p.slide*.04*motion-fall*.62,'YXZ')
+    // Flinch around the sight line so an impact cannot drag a shot off target.
+    const trauma=motion*damage*damage*(.012+.016*hip)*Math.sin(p.hurt*39+1.15)
+    camera.rotation.set(p.pitch+p.kick+fall*.23,p.yaw+p.kickYaw,
+      roll-lean+p.slide*.035*motion*hip-fall*.62+trauma*Math.cos(p.impactDir+p.yaw),'YXZ')
     const fov=2*Math.atan(Math.tan(T.MathUtils.degToRad(settings.fov*.5))*(16/9)/Math.min(16/9,Math.max(1.1,camera.aspect)))
-    camera.fov=T.MathUtils.radToDeg(fov)*(1.-p.ads*gun(p).zoom)+rush*5.2*motion+p.slide*3.5*motion
+    const pace=Math.max(6.8*rush,7.5*p.slide*p.move)
+    camera.fov=T.MathUtils.radToDeg(fov)*(1-p.ads*gun(p).zoom)+pace*motion*hip
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld()
     this.cullFog(storm)
@@ -310,7 +342,8 @@ export class Graphics {
     fx.pulse=Math.exp(-Math.max(0,t-sim.pulseTime)*6)+.54*clamp(p.stun*2.8)
     fx.grain=settings.grain?1:0
     const view=this.weaponState
-    view.time=t;view.move=p.move*mix(.4,1,motion);view.shade=this.shade
+    view.motion=motion;view.move=p.move;view.shade=this.shade
+    view.lateral=lateral;view.landing=p.landing
     view.equip=Math.max(0,p.equip-fall*1.35)
     view.swayX=p.swayX*motion;view.swayY=p.swayY*motion
     view.ads=p.ads;view.sprint=p.sprint;view.crouch=p.crouch;view.reload=p.reload

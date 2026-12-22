@@ -5,7 +5,7 @@ import { Navigation } from './navigation.js'
 import { sight, resolve, rayScene, normalAt, capsule, freeAt } from './collision.js'
 import { TICK, COUNTDOWN, TIME_LIMIT, RESPAWN, emptyStats, rulesets, seatsFor, settingsFor } from './rules.js'
 import { gun,damageAt,validPrimary } from './weapons.js'
-import { newSignal,tickSignal,SCAN } from './signal.js'
+import { newSignal,tickSignal,whiteoutScores,SCAN } from './signal.js'
 import { present } from './events.js'
 export {TICK, rulesets, comms} from './rules.js'
 
@@ -39,6 +39,7 @@ export class Simulation {
     this.nav=options.nav||navigationFor(world)
     const size=options.size??4
     Object.assign(this,settingsFor(size,options))
+    this.whiteoutScores=whiteoutScores(this.goal)
     this.rules=rulesets[this.difficulty]
     this.mode='tdm'
     this.online=!!options.online
@@ -80,9 +81,9 @@ export class Simulation {
     this.lastCall=this.time
     this.emit('radio',{id,leader})
   }
-  reward(p,value,label){
+  reward(p,value,label,target){
     p.stats.score+=value
-    this.emit('award',{value,label,to:p.id},p)
+    this.emit('award',{value,label,to:p.id,target},p)
   }
   finish(winner){
     if(this.winner!==null)return
@@ -154,8 +155,8 @@ export class Simulation {
       this.reward(other,50,'Assist')
     }
     victim.touches.clear()
-    const label=critical?'Sensor break':killer.combo>1?'Multi-kill':'Elimination'
-    this.reward(killer,100+(critical?25:0)+clamp(killer.combo-1,0,4)*25,label)
+    const label=critical?'Headshot':killer.combo>1?'Multi-kill':'Elimination'
+    this.reward(killer,100+(critical?25:0)+clamp(killer.combo-1,0,4)*25,label,victim.name)
     this.emit('kill',{killer:killer.id,victim:victim.id,killerName:killer.name,victimName:victim.name,
       killerTeam:killer.team,victimTeam:victim.team,critical,combo:killer.combo,streak:killer.streak},killer)
     this.emit('eliminated',{to:victim.id,by:killer.name},victim)
@@ -220,12 +221,13 @@ export class Simulation {
     if(critical)p.stats.critical++
     q.health=Math.max(0,q.health-amount)
     q.hurt=0;q.hitReact=0
+    q.impactPower=clamp(amount/58,.25,1)
     q.impactDir=Math.atan2(origin.x-q.x,q.z-origin.z)
     q.touches.set(p.id,this.time)
     p.hit=0;p.critical=critical;p.frag=q.health===0;p.deal=amount
     this.emit('impact',{point,kind:'unit',melee,critical,kill:p.frag},p)
     this.emit('hit',{to:p.id,critical,melee,kill:p.frag},p)
-    this.emit('damage',{point:origin,to:q.id,dir:q.impactDir},q)
+    this.emit('damage',{point:origin,to:q.id,dir:q.impactDir,power:q.impactPower},q)
     if(p.frag)this.eliminate(p,q,critical)
   }
   overload(p) {

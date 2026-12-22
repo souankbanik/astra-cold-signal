@@ -127,7 +127,7 @@ The browser automatically chooses the transport when joining from the code prefi
 | 2v2 | 1–4 | Bots fill open seats on either team. | 20 |
 | 4v4 | 1–8 | Fill vacancies with AI, including after a departure while the authority is still running. | 40 |
 
-Host targets are 10, 20, 30, 40 or 50. A match lasts up to eight minutes after a three-second countdown. Each elimination adds one team point. At 12 and 26, Whiteout activates a capturable relay worth three team points. See [Whiteout rules](README.md#cold-signal-whiteout). Assists and bonuses affect individual scores. Friendly fire is off. Respawn takes three seconds. A tie at timeout is a draw. The player controls table is in [README.md](README.md).
+Host targets are 10, 20, 30, 40 or 50. A match lasts up to eight minutes after a three-second countdown. Each elimination adds one team point. Whiteout activates a capturable relay worth three team points. The [Whiteout scores](README.md#cold-signal-whiteout) depend on the host's score limit. Assists and bonuses affect individual scores. Friendly fire is off. Respawn takes three seconds. A tie at timeout is a draw. The player controls table is in [README.md](README.md).
 
 ## 4. Hosting decision
 

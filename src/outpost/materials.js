@@ -1,9 +1,10 @@
 import {
-  DoubleSide, LoadingManager, MeshBasicMaterial, MeshStandardMaterial, RepeatWrapping,
-  SRGBColorSpace, TextureLoader, Vector2
+  DoubleSide, MeshBasicMaterial, MeshStandardMaterial, RepeatWrapping,
+  SRGBColorSpace, Vector2
 } from 'three'
 import { signsAtlas } from './signs.js'
-import { asset } from '../assets.js'
+import {requestTexture} from '../world/textures.js'
+import {pending} from '../loading.js'
 
 function panelLayer(shader) {
   shader.vertexShader = 'attribute vec4 panelCoord; varying vec4 vPanel;\n'+
@@ -123,14 +124,9 @@ function paintedSign(texture, patina) {
 }
 
 export function createMaterials() {
-  const manager = new LoadingManager().setURLModifier(asset)
-  const ready = new Promise((resolve, reject) => {
-    manager.onLoad = resolve
-    manager.onError = path => reject(new Error('Unable to load station texture ' + path))
-  })
-  const loader = new TextureLoader(manager)
+  const jobs=[]
   function tile(file, repeat, color = false) {
-    const t = loader.load(import.meta.env.BASE_URL + 'outpost/' + file)
+    const t = requestTexture('/outpost/'+file,jobs)
     t.wrapS = t.wrapT = RepeatWrapping
     t.repeat.set(repeat,repeat)
     t.anisotropy = 4
@@ -167,5 +163,5 @@ export function createMaterials() {
       polygonOffset: true, polygonOffsetUnits: -1, polygonOffsetFactor: -2
     })
   }
-  return { materials, signs, ready }
+  return { materials, signs, ready:pending(Promise.all(jobs)) }
 }

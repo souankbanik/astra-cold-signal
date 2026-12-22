@@ -35,6 +35,7 @@ export function bindLoadouts(settings,actions,save,refresh,open){
   const cards=weapons.slice(0,3).map((w,n)=>{
     const el=document.createElement('button')
     el.className='armory'
+    el.dataset.slot=num(n)
     el.innerHTML='<span><b>'+w.name+'</b>'+w.role+'</span><i></i>'
     atlas(el,n)
     el.onclick=()=>preview(n)
@@ -98,11 +99,14 @@ export function bindLoadouts(settings,actions,save,refresh,open){
       title.animate([{opacity:.4,translate:'0 .25em'},{opacity:1,translate:'none'}],{duration:210,easing:'ease-out'})
     }
     label('weapon-name',weapons[id].name)
+    atlas($('schematic'),id)
     label('comparison',compare&&id!==settings.primary?'Compared to '+weapons[settings.primary].name:weapons[id].role)
     for(const change of bars)change(weapons[id],weapons[settings.primary])
     const equipped=settings.primary===id&&settings.equipped===index&&presets[index].primary===id
     $('equip').querySelector('span').textContent=equipped?'Equipped':'Equip'
     $('equip').disabled=equipped
+    label('arm-status',equipped?'Active loadout':id===presets[index].primary?'Saved preset':'Weapon preview')
+    $('spec').classList.toggle('active-kit',equipped)
     $('quick-equip').hidden=equipped
     $('inspect-side').disabled=failed
     $('save-kit').hidden=id===presets[index].primary
@@ -112,34 +116,37 @@ export function bindLoadouts(settings,actions,save,refresh,open){
     $('inspect').lastChild.nodeValue=inspect?'Return':'Inspect'
     $('inspect').disabled=failed
   }
-  function preview(n){
-    if(n!==id)actions.foley('hover',.18,(n-1)*.16)
+  function preview(n,entering=false){
+    if(n!==id&&!entering)actions.cue('select')
     id=n
     stage?.select(id)
     update()
   }
-  function choose(n){
+  function choose(n,entering=false){
     if(inspect)toggle()
     index=(n+presets.length)%presets.length
     settings.preview=index
     save(settings)
-    preview(presets[index].primary)
+    if(!entering&&id===presets[index].primary)actions.cue('select')
+    preview(presets[index].primary,entering)
   }
   function enter(){
     if(active)return
     source=document.body.dataset.state
     if(source!=='menu')actions.section('menu')
+    actions.cue('open')
     active=true
     home.classList.add('editing')
     $('sections').hidden=$('play-panel').hidden=$('play-tools').hidden=true
     $('kits').hidden=$('loadouts').hidden=$('kit-tools').hidden=false
     label('division','Loadouts')
-    choose(settings.preview)
+    choose(settings.preview,true)
     stage?.reset()
     if(gamepad)cards[id].focus()
   }
   function back(){
     if(inspect){toggle();return}
+    actions.cue('back')
     active=false
     home.classList.remove('editing')
     $('sections').hidden=$('play-panel').hidden=$('play-tools').hidden=false
@@ -152,6 +159,7 @@ export function bindLoadouts(settings,actions,save,refresh,open){
   }
   function toggle(){
     inspect=!inspect
+    actions.cue(inspect?'open':'back')
     if(!inspect&&settings.motion>0&&stage){
       $('loadouts').animate([{opacity:0},{opacity:0,offset:.45},{opacity:1}],{duration:520,easing:'ease-out'})
     }
@@ -208,7 +216,7 @@ export function bindLoadouts(settings,actions,save,refresh,open){
   $('equip').onclick=()=>{
     settings.equipped=index
     settings.primary=presets[index].primary=id
-    actions.foley('secure',.36)
+    actions.cue('save')
     save(settings);refresh()
   }
   home.classList.toggle('fingers',matchMedia('(pointer:coarse)').matches)
@@ -259,13 +267,17 @@ export function bindLoadouts(settings,actions,save,refresh,open){
     }
     return false
   }
+  // A player who deploys straight from the first paint doesn't need
+  // the separate character renderer competing with the arena for the GPU.
+  const previewNeeded=()=>!home.hidden&&document.body.dataset.state!=='loading'
   function draw(time){
-    if(!stage&&!loading&&!failed){
+    if(!stage&&!loading&&!failed&&previewNeeded()){
       loading=true
       label('stage-status','Preparing operator…')
-      import('../staging/stage.js').then(m=>m.createStage(settings,actions.foley)).then(view=>{
+      import('../staging/stage.js').then(m=>m.createStage(settings,actions.foley,previewNeeded)).then(view=>{
         label('stage-status','')
         loading=false
+        if(!view)return
         if(home.hidden){view.dispose();return}
         stage=view
         if(document.body.dataset.state==='loading')stage.deploy()

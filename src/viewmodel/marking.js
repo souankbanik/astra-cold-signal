@@ -192,3 +192,31 @@ export function createReadout(body) {
     map.needsUpdate = true
   }
 }
+
+// Paint all magazine states once. Automatic fire only steps the UVs, with
+// no canvas work or texture uploads on the shot frame.
+export function createVexGauge(body,capacity){
+  const cols=6,rows=Math.ceil((capacity+1)/cols),w=144,h=48
+  const {map,c}=canvas(w*cols,h*rows)
+  for(let n=0;n<=capacity;n++){
+    c.save()
+    c.translate((n%cols)*w,Math.floor(n/cols)*h)
+    c.fillStyle='#041018'
+    c.fillRect(0,0,w,h)
+    const low=n<=Math.ceil(capacity*.2)
+    const ink=low?'#ff752a':'#72ebfb'
+    text(c,String(n).padStart(2,'0'),7,38,39,low?ink:'#e1fcff','Arial','900')
+    c.transform(1,0,-.25,1,9,0)
+    for(let j=0;j<6;j++){
+      c.fillStyle=n>j*capacity/6?ink:'#23404c'
+      c.fillRect(58+j*12,12,8,24)
+    }
+    c.restore()
+  }
+  const mat=new T.MeshBasicMaterial({name:'VEX / telemetry',map,toneMapped:false})
+  map.repeat.set(1/cols,1/rows)
+  const mesh=new T.Mesh(new T.PlaneGeometry(3.464,1.137),mat)
+  mesh.position.set(0,2.039,3.58)
+  body.add(mesh)
+  return n=>map.offset.set(n%cols/cols,1-(1+Math.floor(n/cols))/rows)
+}

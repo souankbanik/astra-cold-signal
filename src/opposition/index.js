@@ -1,9 +1,12 @@
 import {
-  AdditiveBlending, BufferAttribute, BufferGeometry, DataTexture, FileLoader, Group, LinearFilter, MeshStandardMaterial, Object3D,
-  SkinnedMesh, Sphere, Sprite, SpriteMaterial, SRGBColorSpace, TextureLoader, Vector3,
+  AdditiveBlending, BufferAttribute, BufferGeometry, DataTexture, Group, LinearFilter, MeshStandardMaterial, Object3D,
+  SkinnedMesh, Sphere, Sprite, SpriteMaterial, SRGBColorSpace, Vector3,
 } from 'three'
 import { makeRig, chestHeight, emitter, headHeight } from './rig.js'
 import { animate } from './pose.js'
+import {asset} from '../assets.js'
+import {loadFile,pending} from '../loading.js'
+import {requestTexture} from '../world/textures.js'
 import { buildSuit } from './suit.js'
 import { createContactShadow } from './contact.js'
 import { markAtlas, teamFinish } from './team.js'
@@ -34,7 +37,7 @@ function loadDetail(buffer){
   })
 }
 const path = (import.meta.env?.BASE_URL || '/')+'opposition/korva-'
-let maps, haloMap, shade
+let maps, haloMap, shade,ready
 
 // The offline visibility bake is optional. Geometry edits that change vertex
 // counts keep the authored color values until the next bake is generated.
@@ -53,18 +56,21 @@ function shadeSuit(suit,slot) {
 
 function sharedMaps() {
   if(maps) return maps
-  const loader = new TextureLoader()
-  new FileLoader().setResponseType('arraybuffer').load(path+'lod.bin',loadDetail)
-  new FileLoader().setResponseType('arraybuffer').load(path+'occlusion.bin',buffer=>{
+  // Both optimisations have complete geometry and colour fallbacks.
+  const binary=name=>loadFile(asset(path+name+'.bin')).then(file=>file.arrayBuffer())
+  binary('lod').then(loadDetail).catch(()=>{})
+  binary('occlusion').then(buffer=>{
     shade=buffer
     geometry.forEach(shadeSuit)
-  })
+  }).catch(()=>{})
+  const jobs=[]
   const load = name => {
-    const tex=loader.load(path+name+'.webp',name==='base'?markAtlas:undefined)
+    const tex=requestTexture(path+name+'.webp',jobs,name==='base'?markAtlas:undefined)
     tex.anisotropy=4
     return tex
   }
   const map=load('base'), normalMap=load('detail'), surface=load('surface')
+  ready=pending(Promise.all(jobs))
   map.colorSpace=SRGBColorSpace
   // Keep the light mask tiny and lossless. Each lens has a separate UV island.
   const mask=new Uint8Array(5*5*4)
@@ -177,6 +183,6 @@ export function createSentinel(variant=0,friendly=false) {
     shadow.dispose()
   }
   update(0)
-  return {root,update,detail,muzzle,head,chest,mesh,dispose,setFriendly:team.setFriendly,
+  return {root,update,detail,muzzle,head,chest,mesh,ready,dispose,setFriendly:team.setFriendly,
     get friendly(){return !!team.state.x}}
 }

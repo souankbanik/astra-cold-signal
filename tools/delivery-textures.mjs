@@ -1,5 +1,5 @@
-import {readFile,writeFile} from 'node:fs/promises'
-import {join} from 'node:path'
+import {readFile,writeFile,unlink} from 'node:fs/promises'
+import {join,resolve} from 'node:path'
 import sharp from 'sharp'
 
 // The authoring maps stay intact. Reduce bandwidth and GPU memory for the
@@ -18,6 +18,9 @@ const sizes={
   'outpost/snow_02_diff_1k.jpg':768,
   'outpost/snow_02_nor_gl_1k.jpg':768
 }
+// The three data textures contain independent channels, including height
+// in alpha. Lossless WebP transfers fewer bytes at identical channel values.
+export const deliveryPath=path=>sizes[path]&&path.endsWith('.png')?path.slice(0,-4)+'.webp':path
 export async function deliveryFile(path){
   const size=sizes[path]
   const src=join('public',path)
@@ -28,8 +31,13 @@ export async function deliveryFile(path){
       sharp(bytes).removeAlpha().resize(size).raw().toBuffer(),
       sharp(bytes).extractChannel(3).resize(size).raw().toBuffer()
     ])
-    return sharp(color,{raw:{width:size,height:size,channels:3}})
-      .joinChannel(alpha,{raw:{width:size,height:size,channels:1}}).png({compressionLevel:7}).toBuffer()
+    const pixels=await sharp(color,{raw:{width:size,height:size,channels:3}})
+      .joinChannel(alpha,{raw:{width:size,height:size,channels:1}}).raw().toBuffer()
+    const data=await sharp(pixels,{raw:{width:size,height:size,channels:4}})
+      .webp({lossless:true,effort:3}).toBuffer()
+    const decoded=await sharp(data).ensureAlpha().raw().toBuffer()
+    if(!decoded.equals(pixels))throw Error('Terrain channels changed in '+path)
+    return data
   }
   const image=sharp(bytes).resize(size)
   if(path.endsWith('.webp'))return image.webp({quality:88,smartSubsample:true}).toBuffer()
@@ -43,7 +51,9 @@ export function deliveryTextures(){
       const root=dir||'dist'
       await Promise.all(Object.keys(sizes).map(async path=>{
         const data=await deliveryFile(path)
-        await writeFile(join(root,path),data)
+        const name=deliveryPath(path)
+        await writeFile(join(root,name),data)
+        if(name!==path&&resolve(root)===resolve('dist'))await unlink(join(root,path))
       }))
     }
   }

@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {reflexGlass} from '../viewmodel/optics.js'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 
@@ -29,14 +30,21 @@ export function fittings(parts){
     batch=[]
   }
   for(let i=0;i<4;i++){
+    if(i===1||i===2){
+      // These two models include complete stocks, grips and magazines.
+      const name=body[i]
+      for(const mesh of parts[name].children)if(mesh.name===name+' / cerakote')mesh.geometry.setDrawRange(0,Infinity)
+      if(i===1&&!parts.vex.getObjectByName('VEX / lens'))parts.vex.add(reflexGlass(glass))
+      continue
+    }
     const trim=colors[i]
     // Trigger and swept guard.
     box(edge,1.36,.57,5.94,-10.93,-3.11)
     box(gunmetal,1.39,4.72,.62,-8.75,-6.11,0,-.19)
     box(black,1,2.45,.66,-7.6,-2.92,0,-.41)
     box(silver,.98,1.21,.47,-9.14,-2.59,0,.14)
-    if(i<3){
-      const start=[19.3,17,21][i],len=[8,4.5,11][i],end=start+len
+    if(i===0){
+      const start=19.3,len=8,end=start+len
       box(edge,3.8,2.6,len+1,-2.26,start+len*.5)
       box(gunmetal,4.27,2.1,len*.74,-1.65,start+len*.32)
       box(rubber,4.36,10.37,1.67,-5.97,end,0,-.07)
@@ -50,48 +58,14 @@ export function fittings(parts){
         box(black,.19,1.24,3.2,-3.2,start-3.2,s*2.51)
         for(let j=0;j<4;j++)box(edge,.2,.79,.25,-3.2,start-4.23+j*.66,s*2.62,.26)
       }
-      if(i===1||i===2){
-        // Number plate, bolt release and a knurled safety lever.
-        const x=i===1?3.45:4.01,y=i===1?-1.08:-2.22,z=i===1?-1.26:-.91
-        box(black,.32,1.48,10.8,y,z,x)
-        pin(x+.18,y,z+4.96,.21)
-        pin(x+.18,y,z-4.96,.21)
-        for(const s of [-1,1]){
-          pin(s*x,-3.8,4.5,.57)
-          box(edge,.36,.57,2.49,-4.08,3.57,s*(x+.1),-.3)
-          for(let j=0;j<4;j++)box(black,.15,.5,.099,-4.32+.059*j,2.81+j*.18,s*(x+.24),-.3)
-        }
-      }
-      if(i===1){
-        // Recessed windage turret on each ceramic cheek of the reflex.
-        for(const s of [-1,1]){
-          box(gunmetal,.16,2.6,2.39,6.69,-.78,s*4.69)
-          add(edge,new T.CylinderGeometry(1.015,1.015,.26,24).rotateZ(1.57),6.69,-.78,s*4.88)
-          add(black,new T.CylinderGeometry(.79,.79,.3,16).rotateZ(1.57),6.69,-.78,s*4.94)
-          box(silver,.11,.14,1.14,6.69,-.78,s*5.09,-.41)
-          box(trim,.12,.22,.13,7.59,-.78,s*5.02)
-        }
-      }
-      if(i<2){
-        const lens=new T.Mesh(new T.PlaneGeometry(i?6.2:7.15,5),glass)
-        lens.position.set(0,6.61,.38)
-        parts[body[i]].add(lens)
-      }
+      const lens=new T.Mesh(new T.PlaneGeometry(7.15,5),glass)
+      lens.position.set(0,6.61,.38)
+      parts.body.add(lens)
     }
     for(const s of [-1,1]){
       for(let j=0;j<9;j++)box(j%3?gunmetal:edge,.23,.22,4.08,-10.2-j*.78,2.1+j*.18,s*2.08,-.21)
       pin(s*2.14,-16.72,3.51,.31)
     }
     complete(body[i])
-    if(i!==1&&i!==2)continue
-    const z=i===1?-11:-11.2,d=i===1?7.8:2.83
-    box(gunmetal,4.57,d+1,5.4,-12.2-d/2,z)
-    box(black,4.94,.82,5.84,-12.6-d,z)
-    for(const s of [-1,1]){
-      for(let j=0;j<3;j++)box(black,.29,d-.69,.62,-12.56-d/2,z-1.51+j*1.45,s*2.26)
-      box(trim,.29,.23,3,-12.6-d,z,s*2.45)
-      box(edge,.29,d*.74,.17,-12.6-d/2,z+2.13,s*2.26)
-    }
-    complete(i===1?'vexCell':'railCell')
   }
 }

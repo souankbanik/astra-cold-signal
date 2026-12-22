@@ -1,6 +1,6 @@
 import * as T from 'three'
-import { gunzipSync } from 'three/addons/libs/fflate.module.js'
-import { asset } from '../assets.js'
+import {packedBytes} from '../world/packed.js'
+import {textureFile} from '../world/textures.js'
 
 const root = import.meta.env.BASE_URL + 'viewmodel/'
 const srgb = Float32Array.from({ length: 256 }, (_, i) => {
@@ -11,11 +11,10 @@ const srgb = Float32Array.from({ length: 256 }, (_, i) => {
 // Retain Three's standard direct and image-based lighting. Per-vertex finish
 // parameters keep all the painted, bare and polymer pieces in one draw call.
 async function material(kind, exposure) {
-  const loader = new T.TextureLoader()
   const file = kind === 'cerakote' ? 'alloy' : kind
   const [surface, normalMap] = await Promise.all([
-    loader.loadAsync(asset(root + file + '.webp')),
-    loader.loadAsync(asset(root + file + '-n.webp')),
+    textureFile(root + file + '.webp'),
+    textureFile(root + file + '-n.webp'),
   ])
   for (const t of [surface, normalMap]) {
     t.wrapS = t.wrapT = T.RepeatWrapping
@@ -49,6 +48,10 @@ async function material(kind, exposure) {
         'vWeather = vec2(arcVisibility, arcBevel);',
         'vAtmosphere = vec3(position.xz + position.y * vec2(-.66,.543), normal.y);',
       ].join('\n'))
+    if (kind === 'cerakote') {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>',
+        T.ShaderChunk.normal_fragment_maps.replace('mapN.xy *= normalScale;', 'mapN.xy *= normalScale * (1. - vFinish.a);'))
+    }
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', [
         '#include <common>',
@@ -63,8 +66,10 @@ async function material(kind, exposure) {
         '#include <color_fragment>',
         'vec3 grain = texture2D(arcSurface, vNormalMapUv).rgb;',
         'vec3 weather = texture2D(arcExposure, vAtmosphere.xy * .0573).rgb;',
+        // The fourth finish channel damps grain and ice on sealed surfaces.
+        'grain = mix(grain, vec3(.5), vFinish.a);',
         'float settle = smoothstep(-.14,.82,vAtmosphere.z) * min(1.,vWeather.x*1.66);',
-        'float rime = smoothstep(.16,.545,weather.r) * settle * arcRetention;',
+        'float rime = smoothstep(.16,.545,weather.r) * settle * arcRetention * (1. - vFinish.a);',
         'float wet = smoothstep(.356,.723,weather.b) * settle;',
         'float wear = vFinish.b;',
         'float cleanEdge = smoothstep(.17,.72,weather.g + grain.b*.3) * vWeather.y * wear;',
@@ -89,18 +94,17 @@ async function material(kind, exposure) {
   return m
 }
 
-async function packageBytes(file) {
-  const response = await fetch(asset(root + file + '.mesh'))
-  if (!response.ok) throw new Error(file + ' mesh load failed (' + response.status + ')')
-  const bytes = new Uint8Array(await response.arrayBuffer())
-  return bytes[0] === 31 && bytes[1] === 139 ? gunzipSync(bytes) : bytes
+const packages=new Map()
+function packageBytes(file){
+  if(!packages.has(file))packages.set(file,packedBytes(root+file+'.mesh').catch(error=>{packages.delete(file);throw error}))
+  return packages.get(file)
 }
 
 export async function loadModel(parts) {
   const exposure = { value: null }
   const [bytes, cerakote, twill, leather, rime, arsenal] = await Promise.all([
     packageBytes('arc7'), material('cerakote', exposure), material('twill', exposure), material('leather', exposure),
-    new T.TextureLoader().loadAsync(asset(root + 'rime.webp')), packageBytes('arsenal'),
+    textureFile(root + 'rime.webp'), packageBytes('arsenal'),
   ])
   rime.wrapS = rime.wrapT = T.RepeatWrapping
   rime.anisotropy = 4
@@ -115,7 +119,7 @@ export async function loadModel(parts) {
 
 function unpack(bytes,parts,materials){
   const headerLength = new DataView(bytes.buffer, bytes.byteOffset).getUint32(0, true)
-  const { groups, decals } = JSON.parse(new TextDecoder().decode(bytes.subarray(4, headerLength + 4)))
+  const { groups, decals, firstPersonIndices } = JSON.parse(new TextDecoder().decode(bytes.subarray(4, headerLength + 4)))
   let offset = 4 + headerLength
   function read(Type, length) {
     const start = bytes.byteOffset + offset
@@ -144,6 +148,7 @@ function unpack(bytes,parts,materials){
     attr('arcBevel', read(Uint8Array, n), 1, true)
     attr('arcVisibility', read(Uint8Array, n), 1, true)
     g.setIndex(new T.BufferAttribute(read(n <= 65535 ? Uint16Array : Uint32Array, indexCount), 1))
+    if (firstPersonIndices?.[part]) g.setDrawRange(0,firstPersonIndices[part])
     const mesh = new T.Mesh(g, materials[kind])
     mesh.name = part + ' / ' + kind
     parts[part].add(mesh)

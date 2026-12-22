@@ -1,7 +1,8 @@
 import {
   CanvasTexture, DoubleSide, MeshBasicMaterial, MeshStandardMaterial,
-  RepeatWrapping, SRGBColorSpace, TextureLoader
+  RepeatWrapping, SRGBColorSpace
 } from 'three'
+import {requestTexture} from '../world/textures.js'
 
 const umber='#130d0a', snow='#f5f2df', ink='#111a23', orange='#ff6a17'
 function markings() {
@@ -117,9 +118,9 @@ function paint(patina) {
 
 export function materialsForAirlift() {
   const {signs,texture}=markings()
-  let onLoad,onError
-  const ready=new Promise((ok,err)=>{onLoad=ok;onError=err})
-  const patina=new TextureLoader().load(import.meta.env.BASE_URL+'outpost/patina.webp',onLoad,undefined,onError)
+  const jobs=[]
+  const patina=requestTexture('/outpost/patina.webp',jobs)
+  const ready=jobs[0]
   patina.wrapS=patina.wrapT=RepeatWrapping
   patina.repeat.set(.753,.753)
   const alloy=paint(patina)

@@ -1,7 +1,21 @@
 import * as T from 'three'
+import {reflexOutline,vexEye} from './vex.js'
+
+export function reflexGlass(material){
+  const {width,height,radius,depth}=vexEye
+  const outline=reflexOutline(width,radius).map(([x,y])=>new T.Vector2(x,y))
+  const geometry=new T.ShapeGeometry(new T.Shape(outline))
+  const uv=geometry.attributes.uv
+  for(let i=0;i<uv.count;i++)uv.setXY(i,.5+.5*uv.getX(i)/width,.5+.5*uv.getY(i)/radius)
+  const pane=new T.Mesh(geometry,material)
+  pane.name='VEX / lens'
+  pane.position.set(0,height,depth)
+  return pane
+}
 
 // Collimate in screen space so the aiming mark still follows the gameplay
 // ray while the housing moves. The presentation camera never zooms the world.
+export const frostlineEye={height:8.957,depth:10.98,radius:3.116}
 export function optics(parts) {
   const uniforms={ads:{value:0},aspect:{value:1},scope:{value:0},light:{value:0}}
   const material=new T.ShaderMaterial({
@@ -32,6 +46,7 @@ export function optics(parts) {
         float flare=exp(-pow(abs(tilt-.74)*10.,2.));
         vec3 tint=mix(vec3(.018,.11,.18),vec3(.56,.194,.071),smoothstep(.08,1.08,tilt));
         float alpha=(.13+.42*rim+.14*flare)*(1.-.71*ads);
+        alpha*=1.-.45*scope*ads;
         tint+=flare*.14+vec3(.28,.78,1.)*light;
         float enabled=smoothstep(.55,.91,ads);
         float axis=min(a.x,a.y);
@@ -41,26 +56,26 @@ export function optics(parts) {
         float hashes=stroke(tick,.00187)*step(axis,.011)*step(.034,dist);
         float grid=max(max(crossbar,thick),hashes)*scope;
         float pin=stroke(dist,.0048);
-        float crown=stroke(dist-.045,.0025)*smoothstep(.005,.013,axis);
-        float bracket=stroke(a.y-.009-abs(a.x-.053)*.31,.0025)*step(.021,a.x)*step(a.x,.068);
-        float mark=max(pin,mix(max(bracket,crown),stroke(dist-.019,.0018)*.88,scope));
-        float ink=max(grid,max(stroke(dist,.0087),stroke(dist-.045,.005)*(1.-scope)));
+        // Fine illuminated point with short horizontal witnesses. The gap
+        // leaves the target visible even at a low internal resolution.
+        float wings=smoothstep(.023,.026,a.x)*(1.-smoothstep(.044,.048,a.x))*(1.-scope);
+        float mark=max(pin,max(wings*stroke(a.y,.0024),scope*stroke(dist-.019,.0018)*.88));
+        float ink=max(grid,max(stroke(dist,.0087),wings*stroke(a.y,.0049)));
         tint=mix(tint,vec3(.001,.006,.008),ink*enabled);
         alpha=max(alpha,.85*enabled*ink);
-        tint=mix(tint,mix(vec3(.03,2.8,1.82),vec3(2.8,.064,.003),scope),mark*enabled);
+        tint=mix(tint,mix(vec3(4.3,.15,.016),vec3(2.8,.064,.003),scope),mark*enabled);
         gl_FragColor=vec4(tint,max(alpha,mark*enabled));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`
   })
-  const pane=new T.Mesh(new T.PlaneGeometry(7.32,5.55),material)
-  const scope=new T.Mesh(new T.CircleGeometry(4.91,48),material)
-  pane.position.set(0,6.8,.6)
-  scope.position.set(0,6.8,7.52)
+  const pane=reflexGlass(material)
+  const scope=new T.Mesh(new T.CircleGeometry(frostlineEye.radius,48),material)
+  scope.position.set(0,frostlineEye.height,frostlineEye.depth)
   // The world pass has already drawn the magnified image. Seal the exit
   // pupil in depth only, so the inside of the tube cannot obscure that image.
   const pupil=new T.Mesh(scope.geometry,new T.MeshBasicMaterial({colorWrite:false,depthWrite:true}))
-  pupil.position.set(0,6.8,7.435)
+  pupil.position.set(0,frostlineEye.height,frostlineEye.depth-.06)
   pupil.renderOrder=-200
   parts.rail.add(pupil)
   scope.renderOrder=pane.renderOrder=4

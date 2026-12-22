@@ -1,5 +1,6 @@
 import {$,remember} from './menu.js'
 import {DEFAULT_GOALS,cleanName,TEAMS,rulesets} from '../game/rules.js'
+import {whiteoutScores} from '../game/signal.js'
 import {VALID_CODE,CODE_ERROR,normalizeCode} from '../net/protocol.js'
 import {Connection,roomServer} from '../net/client.js'
 import {directOnlyHost} from '../net/hosting.js'
@@ -28,6 +29,7 @@ export class Lobby {
     for(const button of document.querySelectorAll('[data-size]')){
       button.onclick=()=>this.format(+button.dataset.size)
     }
+    $('goal').onchange=()=>this.formatInfo()
     this.format(4)
     $('back-net').onclick=()=>{if(this.connection)this.leave();else actions.home()}
     $('host-room').onclick=()=>this.connect(true)
@@ -51,7 +53,11 @@ export class Lobby {
     $('goal').value=DEFAULT_GOALS[size]
     for(const button of document.querySelectorAll('[data-size]'))
       button.setAttribute('aria-pressed',String(+button.dataset.size===size))
-    $('format-info').textContent='Bots fill open seats. Friends can join during the match.'
+    this.formatInfo()
+  }
+  formatInfo(){
+    const points=whiteoutScores(Number($('goal').value))
+    $('format-info').textContent='Whiteout at '+points.join(' and ')+' points. Bots fill open seats until friends join.'
   }
   tip(){
     $('net-tip').textContent=$('network').value==='direct'?

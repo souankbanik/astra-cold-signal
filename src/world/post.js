@@ -180,7 +180,12 @@ function quad(fragmentShader, values, defines={}){
   const uniforms=Object.fromEntries(Object.entries(values).map(([k,v])=>[k,{value:v}]))
   const material=new T.ShaderMaterial({uniforms,defines,vertexShader,fragmentShader,depthTest:false,depthWrite:false})
   const fsq=new FullScreenQuad(material)
-  return {uniforms,render:r=>fsq.render(r),dispose(){material.dispose();fsq.dispose()}}
+  return {uniforms,
+    compile:r=>{
+      const preview=new T.Mesh(new T.BufferGeometry(),material)
+      return r.compileAsync(preview,new T.OrthographicCamera())
+    },
+    render:r=>fsq.render(r),dispose(){material.dispose();fsq.dispose()}}
 }
 export class Grade {
   constructor(renderer,level,terrain) {
@@ -207,6 +212,16 @@ export class Grade {
       image:this.layer.texture,bloom:this.bloom?.texture,px:this.px,t:0,aspect:1,damage:0,
       sunScreen:new T.Vector2(),region:new T.Vector2(1,1),glare:0,pulse:0,stress:0,grain:1,
     },{SMOOTH:1,...(level>0?{GLOW:1}:{})})
+  }
+  compile(){
+    // Link the full-screen passes alongside the scene, including the
+    // output colour conversion that only runs on the default framebuffer.
+    const r=this.renderer,programs=[]
+    if(this.occlusion)programs.push(this.occlusion.compile(r))
+    if(this.glow)programs.push(this.glow.compile(r))
+    r.setRenderTarget(null)
+    programs.push(this.out.compile(r))
+    return Promise.all(programs)
   }
   // At the lowest quality step only the scene pass changes resolution.
   // Keep the canvas, textures and depth attachment allocated through a dip.

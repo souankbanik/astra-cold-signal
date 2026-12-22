@@ -1,6 +1,6 @@
 import {bindLoadouts,restoreKits} from './loadouts.js'
-import {cleanName} from '../game/rules.js'
-import {SCAN,HOLD} from '../game/signal.js'
+import {TEAMS,cleanName} from '../game/rules.js'
+import {SCAN,HOLD,whiteoutScores} from '../game/signal.js'
 import {weapons,validPrimary} from '../game/weapons.js'
 import {rulesets} from '../game/simulation.js'
 import {clamp, seededRandom} from '../game/math.js'
@@ -222,7 +222,7 @@ export function bindMenu(settings,actions) {
       output.textContent=format(settings[key])
       input.style.setProperty('--value',(settings[key]-min)/(max-min)*100+'%')
     }
-    input.oninput=()=>{change(key,Number(input.value));reflect()}
+    input.oninput=()=>{change(key,Number(input.value));reflect();actions.cue('adjust')}
     reflect()
     wrap.append(input,output);line.append(wrap)
   }
@@ -242,7 +242,7 @@ export function bindMenu(settings,actions) {
     ;['Auto','Performance','Balanced','High','Ultra'].forEach((v,i)=>s.add(new Option(v,String(i-1))))
     s.value=String(settings.quality)
     s.setAttribute('aria-label','Graphics')
-    s.onchange=()=>change('quality',Number(s.value))
+    s.onchange=()=>{change('quality',Number(s.value));actions.cue('select')}
     line.append(s)
   }
   function controls(){
@@ -254,11 +254,25 @@ export function bindMenu(settings,actions) {
       ['Fire','LMB','RT'],['Aim','RMB','LT'],['Toggle aim','X','–'],
       ['Reload','R','X'],['Melee','V / F','RB'],['Primary / sidearm','1 / 2 · wheel','Y'],['Respawn weapon','1 / 2 / 3','← ↓ →'],['Respawn preset','Q / E · wheel','LB / RB'],['Sprint','Shift','LS'],
       ['Jump','Space','A'],['Crouch','C / Ctrl','B'],
-      ['Slide','Sprint + C','Sprint + B'],['Thermal pulse','Q / E','LB'],
+      ['Slide','Sprint + C','Sprint + B'],['Cancel slide','C / Jump','B / Jump'],['Thermal pulse','Q / E','LB'],
       ['Scoreboard','Tab','View'],['Menu','Esc / P','Menu']
     ]
     section(coarse?'Touch controls':'Keyboard / Controller')
-    if(coarse) desc('Tap the radar to toggle scores. Drag on the left to move and on the right to look. Push the stick to its edge to sprint. Drag the fire button to aim as you shoot.')
+    if(coarse){
+      const gestures=[
+        ['Move','Drag left stick'],['Look','Drag right side'],['Sprint','Push stick fully in any direction'],
+        ['Fire','Hold and drag Fire'],['Aim',settings.aimToggle?'Tap Aim':'Hold Aim'],
+        ['Slide','Sprint and tap Slide'],['Cancel slide','Tap Slide again or jump'],['Crouch','Hold Slide'],['Reload','Tap Load'],
+        ['Switch weapon','Tap Swap'],['Melee','Tap Strike'],['Scoreboard','Tap radar'],['Menu','Tap II']
+      ]
+      for(const [action,gesture] of gestures){
+        const row=document.createElement('div')
+        row.className='control-line gesture'
+        row.innerHTML='<span>'+action+'</span><strong>'+gesture+'</strong>'
+        container.append(row)
+      }
+      section('Keyboard / Controller')
+    }
     for(const [txt,k,g] of entries){
       const line=document.createElement('div')
       line.className='control-line'
@@ -266,11 +280,15 @@ export function bindMenu(settings,actions) {
       container.append(line)
     }
     section('Loadouts')
-    desc('Choose a preset with Q / E or LB / RB. Preview a weapon with 1–3. Save updates the preset. Equip saves it and selects it for the next match. A shorter reload is faster.')
-    desc('Drag to rotate. X inspects, Y compares, R edits presets and Enter equips. Use the right stick to rotate and the triggers to zoom during inspection. In respawn, cycle presets with the wheel, Q / E, LB / RB or the on-screen arrows.',true)
+    if(coarse){
+      desc('Tap a preset, then a weapon to preview it. Drag to rotate. Save updates the preset. Equip also selects it for the next match. During respawn, tap the arrows to change presets or a weapon to select it.')
+    }else{
+      desc('Choose a preset with Q / E or LB / RB. Preview a weapon with 1–3. Save updates the preset. Equip saves it and selects it for the next match. A shorter reload is faster.')
+      desc('Drag to rotate. X inspects, Y compares, R edits presets and Enter equips. Use the right stick to rotate and the triggers to zoom during inspection. In respawn, cycle presets with the wheel, Q / E, LB / RB or the on-screen arrows.',true)
+    }
     section('Field notes')
-    desc('Cyan markers identify teammates. Red markers appear when opponents fire. Pulse reveals enemies through cover for 4.5 seconds and disrupts nearby opponents in view. At 12 and 26 points, hold the cyan relay uncontested for four seconds. Earn three points, a fresh Pulse and ten seconds of faster fire and reloads. Attacking, using Pulse or entering a live relay ends spawn protection. Multiplayer continues while the menu is open.')
-    desc('Click the arena to recapture your mouse. If prompted, allow pointer lock. When capture is unavailable, drag or use the arrow keys to look and press G to fire.',true)
+    desc('Cyan markers identify teammates. Red markers appear when opponents fire. Pulse reveals enemies through cover for 4.5 seconds and disrupts nearby opponents in view. Whiteout starts earlier in shorter matches. During the storm, hold the cyan relay uncontested for four seconds. Earn three points, a fresh Pulse and ten seconds of faster fire and reloads. Attacking, using Pulse or entering a live relay ends spawn protection. Multiplayer continues while the menu is open.')
+    if(!coarse)desc('Click the arena to recapture your mouse. If prompted, allow pointer lock. When capture is unavailable, drag or use the arrow keys to look and press G to fire.',true)
   }
   function options(){
     section('Gameplay')
@@ -341,12 +359,38 @@ export function bindMenu(settings,actions) {
     if(id==='operator')return kits.enter()
     set('page-title',id==='profile'?'Player profile':id)
     container.replaceChildren()
+    dialog.dataset.view=id
     views[id]()
+    if(id==='settings'||id==='controls'){
+      const groups=[]
+      for(const item of [...container.children]){
+        if(item.tagName==='H3'){
+          const group=document.createElement('section')
+          groups.push(group)
+          container.append(group)
+        }
+        groups.at(-1).append(item)
+      }
+      if(id==='controls'){
+        const [brief,bindings,loadout,notes]=groups.filter((_,i)=>!coarse||i!==1)
+        bindings.querySelector('h3').textContent=coarse?'Other inputs':'Action'
+        const header=document.createElement('div')
+        header.className='input-head'
+        header.innerHTML='<span>Keyboard</span><span>Gamepad</span>'
+        bindings.querySelector('h3').append(header)
+        const guide=document.createElement('div')
+        guide.append(brief,loadout,notes)
+        if(coarse)guide.append(bindings)
+        container.append(guide)
+      }
+    }
+    actions.cue('open')
     dialog.showModal()
     container.scrollTop=0
     $('close').focus({preventScroll:true})
   }
   for(const button of document.querySelectorAll('[data-dialog]'))button.onclick=()=>open(button.dataset.dialog)
+  dialog.addEventListener('close',()=>actions.cue('back'))
   $('close').onclick=$('go-back').onclick=()=>dialog.close()
   dialog.addEventListener('click',e=>{
     if(e.target===dialog && e.clientX>dialog.getBoundingClientRect().right)dialog.close()
@@ -354,7 +398,8 @@ export function bindMenu(settings,actions) {
   for(const [id,callback] of Object.entries({deploy:actions.deploy,retry:actions.deploy,resume:actions.resume,
     restart:actions.deploy,leave:actions.home,return:actions.home,reconnect:()=>location.reload()}))$(id).onclick=callback
   document.addEventListener('pointerover',event=>{
-    if(event.target.closest('button') && event.target.closest('button')!==event.relatedTarget?.closest?.('button'))actions.hover()
+    const button=event.target.closest('button:enabled')
+    if(event.pointerType!=='touch'&&button&&button!==event.relatedTarget?.closest?.('button')&&!button.closest('#touch'))actions.cue('hover')
   })
   const draw=flakes(settings)
   return {refresh,open,draw(time){draw(time);kits.draw(time)},pad:kits.pad,screen:kits.screen,confirm:kits.confirm}
@@ -369,6 +414,7 @@ export function recordRun(settings,sim) {
   r.kills+=s.kills;r.deaths+=s.deaths
   settings.records[key]=r
   remember(settings)
+  $('summary').dataset.outcome=sim.status
   set('result',sim.status==='won'?'Victory':sim.status==='lost'?'Defeat':'Draw')
   set('debrief',(sim.online?key:'Solo 4v4')+' / Team Deathmatch')
   const ranking=[...sim.players].sort((a,b)=>b.stats.score-a.stats.score||b.stats.kills-a.stats.kills||a.stats.deaths-b.stats.deaths||a.id-b.id)
@@ -376,7 +422,7 @@ export function recordRun(settings,sim) {
   set('rank',(rank===1&&s.score>0?'★   MVP':'RANK  '+rank+' / '+ranking.length)+'   ·   '+format(s.score)+' PTS')
   $('breakdown').replaceChildren()
   for(const [label,text] of [
-    ['Team score',sim.score[team]+' – '+sim.score[1-team]],
+    [TEAMS[team]+'   /   '+TEAMS[1-team],sim.score[team]+' – '+sim.score[1-team]],
     ['Kills / deaths / assists',s.kills+' / '+s.deaths+' / '+s.assists],
     ['Headshots',s.critical],['Signals captured',s.signals],
     ['Best streak / accuracy',s.combo+' / '+accuracy(s)],['Match time',clock(480-sim.remaining)],
@@ -398,8 +444,8 @@ export function setProgress(amount,settings,room){
   set('drop-size',size+'v'+size)
   set('drop-goal','FIRST TO '+goal)
   set('drop-kit',settings.name+'  /  '+weapons[settings.primary].name)
-  set('loading-text',amount<.1?'Approaching the ridge':amount<.46?'Loading terrain':amount<.6?'Preparing outpost':
-    amount<.78?'Equipping squad':amount<.92?'Preparing shaders':amount<1?'Preparing arena':'Deploying')
-  set('loading-tip',goal>12?'Whiteout at '+(goal>26?'12 and 26 points.':'12 points.')+' Hold the relay for '+HOLD+' seconds to score +3.':
-    'Cyan markers identify your teammates. Respawn in three seconds.')
+  set('loading-text',amount<.1?'Approaching the ridge':amount<.18?'Loading terrain':amount<.27?'Equipping squad':
+    amount<.6?'Preparing outpost':amount<.73?'Lighting the ridge':amount<.82?'Uploading textures':
+    amount<.92?'Preparing shaders':amount<1?'Preparing arena':'Deploying')
+  set('loading-tip','Whiteout at '+whiteoutScores(goal).join(' and ')+' points. Hold the relay for '+HOLD+' seconds to score +3.')
 }

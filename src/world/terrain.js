@@ -1,9 +1,9 @@
 import * as T from 'three'
+import {textureFile} from './textures.js'
 
 // Load each immutable texture once, including across restarts.
-const loader = new T.TextureLoader()
 async function texture(name, color = false, repeat = true) {
-  const t = await loader.loadAsync('/terrain/' + name)
+  const t = await textureFile('/terrain/' + name)
   if (color) t.colorSpace = T.SRGBColorSpace
   if (repeat) t.wrapS = t.wrapT = T.RepeatWrapping
   t.anisotropy = repeat ? 4 : 2
@@ -11,9 +11,10 @@ async function texture(name, color = false, repeat = true) {
 }
 
 export async function loadTerrain() {
+  const data=import.meta.env.PROD?'.webp':'.png'
   const [slab, snow, stoneNRH, snowNRH, weather, north, south] = await Promise.all([
-    texture('slab.webp', true), texture('snow.webp', true), texture('slab-nrh.png'),
-    texture('snow-nrh.png'), texture('weather.png', false, false),
+    texture('slab.webp', true), texture('snow.webp', true), texture('slab-nrh'+data),
+    texture('snow-nrh'+data), texture('weather'+data, false, false),
     texture('north.webp', true, false), texture('south.webp', true, false),
   ])
   return { slab, snow, stoneNRH, snowNRH, weather, north, south }

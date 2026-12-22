@@ -1,7 +1,7 @@
 import {clamp,damp,angle,forward,PI2} from './math.js'
 import {resolve} from './collision.js'
 
-import {gun,kit,SIDEARM} from './weapons.js'
+import {gun,kit,SIDEARM,reloadBeats} from './weapons.js'
 export const COOLDOWN=16
 export const playerHeight = p => 1.635-p.crouch*.738-p.slide*.174
 export function displayedCharge(ammo,reload,capacity=30) {
@@ -15,10 +15,10 @@ export function createPlayer(start,primary=0) {
   return {
     x:start.x,y:0,z:start.z,vx:0,vy:0,vz:0,yaw:0,pitch:.042,
     yawSpeed:0,pitchSpeed:0, swayX:0,swayY:0, kick:0,kickYaw:0,
-    bob:0,grounded:true,grace:0,jumpBuffer:0,jump:0,
+    bob:0,grounded:true,grace:0,jumpBuffer:0,slideBuffer:0,jump:0,
     landing:0,move:0,ads:0,sprint:0,crouch:0,slide:0,sliding:0,slideWait:0,
     ...kit(primary),reload:0,shot:99,delay:0,equip:0,bloom:0,pulse:0,
-    health:100,hurt:99,hit:99,deal:0,critical:false,frag:false,impactDir:0,
+    health:100,hurt:99,hit:99,deal:0,critical:false,frag:false,impactDir:0,impactPower:0,
     stepTime:0,firing:false,fireWait:0,combo:0,comboTime:0,
   }
 }
@@ -43,7 +43,8 @@ function shoot(sim,p) {
   const d=forward(p.yaw+p.kickYaw+radius*Math.cos(theta),p.pitch+p.kick+radius*Math.sin(theta))
   p.bloom=Math.min(p.bloom+1,5)
   p.kick=Math.min(.044,p.kick+w.kick*(1-.29*p.ads))
-  p.kickYaw=clamp(p.kickYaw+w.drift[(w.mag-p.ammo-1)%w.drift.length]+(random()-.5)*.002,-.018,.018)
+  const lateral=w.drift[(w.mag-p.ammo-1)%w.drift.length]+(random()-.5)*.0014
+  p.kickYaw=clamp(p.kickYaw+lateral*(1-.32*p.ads),-.018,.018)
   sim.fire(p,origin,d)
 }
 
@@ -54,6 +55,14 @@ export function look(p,dx,dy) {
   p.yawSpeed=clamp(p.yawSpeed+dx*6,-1,1)
   p.pitchSpeed=clamp(p.pitchSpeed-dy*6,-1,1)
 }
+// Finite, reversible ease-out. No hidden clock to reset on a quick tap or
+// to reconstruct during online replay. Zoom, spread and look all use p.ads.
+function aimProgress(previous,aiming,time,dt){
+  const remaining=aiming?1-previous:previous
+  const distance=Math.max(0,Math.sqrt(remaining)-dt/(time*(aiming?1:.75)))
+  return aiming?1-distance*distance:distance*distance
+}
+
 // Movement and animation are shared by human input, bots, and the online
 // client's prediction. Only the authority supplies fire and overload results.
 export function updatePlayer(sim,p,input,dt) {
@@ -61,7 +70,7 @@ export function updatePlayer(sim,p,input,dt) {
   p.stun=Math.max(0,p.stun-dt)
   if(p.stun>0){
     input={x:(input.x||0)*.24,forward:(input.forward||0)*.24,crouch:input.crouch}
-    p.fireWait=0
+    p.fireWait=p.slideBuffer=p.jumpBuffer=0
   }
   p.draw=Math.max(0,p.draw-dt)
   p.strike=Math.max(0,p.strike-dt)
@@ -90,8 +99,11 @@ export function updatePlayer(sim,p,input,dt) {
   p.pulse=Math.max(0,p.pulse-dt)
   p.delay=Math.max(-dt+.000001,p.delay-dt)
   p.bloom=damp(p.bloom,0,3.4,dt)
-  p.kick=damp(p.kick,0,7.2,dt)
-  p.kickYaw=damp(p.kickYaw,0,8.2,dt)
+  // A short, readable climb during sustained fire, then a faster reset
+  // between bursts. Look input always applies to the underlying aim.
+  const recovering=p.shot>w.interval*1.25
+  p.kick=damp(p.kick,0,recovering?13.8:7.9,dt)
+  p.kickYaw=damp(p.kickYaw,0,recovering?16:9.4,dt)
   p.comboTime=Math.max(0,p.comboTime-dt)
   if(!p.comboTime)p.combo=0
   if(p.hurt>sim.rules.healDelay)p.health=Math.min(100,p.health+dt*24)
@@ -105,27 +117,42 @@ export function updatePlayer(sim,p,input,dt) {
   const dx=(ax*cy-az*sy)*norm, dz=(-ax*sy-az*cy)*norm
   const speed=Math.hypot(p.vx,p.vz)
   p.slideWait=Math.max(0,p.slideWait-dt)
-  if(input.duckPressed&&p.grounded&&speed>4.65&&p.slideWait===0){
-    p.sliding=.72
-    p.slideWait=1.2
-    p.vx*=9.6/speed;p.vz*=9.6/speed
+  // A press just before landing survives the contact frame. A second
+  // press cancels the slide without granting another speed impulse.
+  p.slideBuffer=Math.max(0,p.slideBuffer-dt)
+  if(input.duckPressed){
+    if(p.sliding>0)p.sliding=0
+    else if(!p.slideWait)p.slideBuffer=.12
+  }
+  if(p.slideBuffer&&p.grounded&&speed>4.65&&!p.slideWait&&!p.strike){
+    p.sliding=.65
+    p.slideWait=1.04
+    p.slideBuffer=0
+    p.vx*=9.65/speed;p.vz*=9.65/speed
     sim.emit('slide')
   }
-  if(p.sliding>0)p.sliding=Math.max(0,p.sliding-dt)
-  p.slide=damp(p.slide,+(p.sliding>0),13,dt)
+  p.sliding=Math.max(0,p.sliding-dt)
+  p.slide=damp(p.slide,+(p.sliding>0),p.sliding?17:20,dt)
   const low=!!input.crouch || p.sliding>0
   p.crouch=damp(p.crouch,+low,14,dt)
   const firing=!!(input.fire||input.pressed)
-  if(input.pressed)p.fireWait=.15
   p.fireWait=Math.max(0,p.fireWait-dt)
-  const running=input.run && az>.1 && !low && !input.aim && !firing && p.fireWait<=0 && p.shot>.24
-  p.sprint=damp(p.sprint,running?1:0,11,dt)
-  p.ads=damp(p.ads,+(!!input.aim && !p.reload && !p.draw && !p.strike && p.equip>.59),w.ads,dt)
-  const max=w.speed*(running?6.65:low?2.68:4.32)*(1.-.37*p.ads)*(az<0?.88:1)
-  const force = !p.grounded ? 3.2 : length>0 ? 15.4:19.3
+  if(input.pressed){
+    // A tactical reload can be aborted until the magazine is released.
+    if(p.ammo&&p.reload<reloadBeats.out)p.reload=0
+    p.fireWait=p.reload>=reloadBeats.rack?(1-p.reload)*w.reload+.05:.15
+  }
+  const running=input.run && length>.15 && !low && !input.aim && !firing && !p.fireWait && !p.strike && p.shot>.16
+  p.sprint=running?damp(p.sprint,1,13,dt):Math.max(0,p.sprint-dt/w.readyTime)
+  const aiming=input.aim && !p.reload && !p.draw && !p.strike && p.equip>.59
+  p.ads=aimProgress(p.ads,aiming,w.aimTime,dt)
+  const max=w.speed*(running?6.65:low?2.68:4.32)*(1-(p.weapon===1?.26:.37)*p.ads)*(az<0&&!running?.88:1)
+  const braking=p.vx*dx+p.vz*dz<0
+  const force = !p.grounded ? 3.6 : !length ? 25 : braking ? 24 : running ? 14.5 : 18.7
   if(p.sliding>0){
-    p.vx*=Math.exp(-1.81*dt);p.vz*=Math.exp(-1.81*dt)
-    p.vx+=2.5*dt*dx;p.vz+=2.5*dt*dz
+    const drag=Math.exp(-1.86*dt)
+    p.vx=p.vx*drag+4.2*dt*dx
+    p.vz=p.vz*drag+4.2*dt*dz
   }else{
     p.vx=damp(p.vx,dx*max,force,dt)
     p.vz=damp(p.vz,dz*max,force,dt)
@@ -135,7 +162,7 @@ export function updatePlayer(sim,p,input,dt) {
   if(p.jumpBuffer>0 && p.grace>0){
     p.grounded=false
     p.vy=6.56
-    p.grace=p.jumpBuffer=0;p.sliding=0
+    p.grace=p.jumpBuffer=p.slideBuffer=p.sliding=0
     sim.emit('jump')
   }
   const oldX=p.x,oldZ=p.z
@@ -160,10 +187,12 @@ export function updatePlayer(sim,p,input,dt) {
   p.phase=(p.phase||0)+travel*PI2/2.28
   p.move=damp(p.move,(p.grounded?1:.15)*clamp(travel/(dt*4.25)),12,dt)
   if(p.grounded&&!p.sliding){
-    p.bob+=travel*PI2/(2.33+.68*p.sprint-.21*p.crouch)
-    p.stepTime+=travel
-    if(p.stepTime>1.06+.27*p.sprint-.16*p.crouch) {
-      p.stepTime=0
+    const stride=1.12+.31*p.sprint-.16*p.crouch
+    const steps=travel/stride
+    p.bob=(p.bob+steps*Math.PI)%PI2
+    p.stepTime+=steps
+    if(p.stepTime>=1) {
+      p.stepTime-=1
       sim.emit('footstep',{speed,power:1.-p.crouch*.52})
     }
   }
@@ -173,20 +202,20 @@ export function updatePlayer(sim,p,input,dt) {
   }
   if(input.pulse && !p.pulse) sim.overload(p)
   if(p.draw)return
-  if(input.reload) charge(sim,p)
+  if(input.reload&&!input.pressed) charge(sim,p)
   if(p.reload>0){
     const prior=p.reload
     p.reload+=dt*(p.boost>0?1.4:1)/w.reload
-    if(prior<.18&&p.reload>=.18)sim.emit('cellOut')
-    if(prior<.62&&p.reload>=.62)sim.emit('cellIn')
-    if(prior<.84&&p.reload>=.84)sim.emit('rack')
+    if(prior<reloadBeats.out&&p.reload>=reloadBeats.out)sim.emit('cellOut')
+    if(prior<reloadBeats.seat&&p.reload>=reloadBeats.seat)sim.emit('cellIn')
+    if(prior<reloadBeats.rack&&p.reload>=reloadBeats.rack)sim.emit('rack')
     if(p.reload>=1){
       p.reload=0;p.ammo=w.mag
       sim.emit('charged')
     }
   }
   p.firing=firing
-  if((firing||p.fireWait>0) && p.ammo>0 && p.delay<=0 && !p.reload && p.equip>.51) {
+  if((firing||p.fireWait>0) && p.ammo>0 && p.delay<=1e-7 && p.sprint<=.09 && !p.reload && p.equip>.51) {
     shoot(sim,p)
     p.fireWait=0
   }

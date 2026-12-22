@@ -1,3 +1,4 @@
+import {asset} from '../assets.js'
 import { Vector3 } from 'three'
 import { clamp, PI2 } from '../game/math.js'
 import { COOLDOWN, displayedCharge, playerHeight } from '../game/player.js'
@@ -122,6 +123,8 @@ function makeRadar(world) {
 
 export class Hud {
   constructor(canvas,settings,input){
+    this.arsenal=new Image()
+    this.arsenal.src=asset('/art/arsenal.webp')
     this.canvas=canvas
     this.c=canvas.getContext('2d')
     this.settings=settings
@@ -169,7 +172,7 @@ export class Hud {
         if(Math.cos(e.dir-a.dir)>.94&&t-a.t<1){slot=a;break}
         if(a.t<slot.t)slot=a
       }
-      slot.t=t;slot.dir=e.dir
+      slot.t=t;slot.dir=e.dir;slot.power=e.power??.7
     }else if(e.type==='pulse'){
       this.msg={t,text:e.count?e.count+' DISRUPTED':'PULSE FIRED'}
     }else if(e.type==='spawn'){
@@ -550,44 +553,54 @@ export class Hud {
     const {c,w,h}=this,p=sim.player
     c.save()
     c.translate(w*.5,h*.5)
-    const space=8+5*p.move+1.25*p.bloom+6*p.sprint
-    outlined(c)
-    c.globalAlpha=clamp(1.-p.ads*1.36)*clamp(p.equip*2)*(p.reload?.34:1)
-    if(p.sprint<.85) {
+    const motion=this.settings.motion
+    const recoil=motion*3.3*Math.exp(-p.shot*26)
+    const space=6+gun(p).spread*(5*p.move+1.18*p.bloom+7*Number(!p.grounded))*(1-p.crouch*.26)+recoil
+    const ready=clamp(p.equip*2)*(p.reload||p.strike?.27:1)
+    // Keep the centre point through sprint and the optical handoff.
+    c.globalAlpha=clamp((.8-p.ads)*2)*ready*clamp((.92-p.sprint)*1.9)
+    if(c.globalAlpha>0){
       for(let pass=0;pass<2;pass++){
         c.beginPath()
         for(let i=0;i<4;i++){
-          if(pass)c.rect(space,-1.03,7.5,2.06)
-          else c.rect(space-.7,-1.82,9.1,3.64)
+          if(pass)c.rect(space,-.91,7.2,1.82)
+          else c.rect(space-.7,-1.64,8.6,3.28)
           c.rotate(Math.PI/2)
         }
-        c.fillStyle=pass?white:'#06121dbb';c.fill()
+        c.fillStyle=pass?white:'#06121dba';c.fill()
       }
     }
-    c.fillStyle=white;c.beginPath();c.arc(0,0,2,0,PI2);c.fill()
-    c.strokeStyle='#041022ad';c.lineWidth=1;c.stroke()
-    if(p.hit<.27){
-      c.globalAlpha=clamp((.27-p.hit)/.12)
-      const burst=this.settings.motion*6*Math.exp(-p.hit*23)
-      const d=(p.frag?11:p.critical?9:6)+burst
-      const color=p.frag?'#ffce5e':p.critical?'#ff3158':white
-      const len=p.frag?13:p.critical?10:7
+    c.globalAlpha=clamp((.93-p.ads)*4)*ready
+    c.fillStyle=white;c.beginPath();c.arc(0,0,1.82,0,PI2);c.fill()
+    c.strokeStyle='#041022ca';c.lineWidth=1.25;c.stroke()
+    // Confirm scored damage only. Paired tips distinguish head hits by shape.
+    const life=p.frag?.35:p.critical?.245:.17
+    if(p.hit<life){
+      c.globalAlpha=clamp((life-p.hit)/(.64*life))
+      const burst=motion*(p.frag?8:5)*Math.exp(-p.hit*28)
+      const d=(p.frag?9:6)+burst,len=p.frag?12:p.critical?9:7.5
+      const width=p.frag?3.05:2.16
       c.rotate(Math.PI/4)
+      c.beginPath()
       for(let i=0;i<4;i++){
-        inset(c,color,d,-1.5,len,3)
-        if(p.critical&&p.frag)inset(c,'#ff3257',d+len+2,-1.5,4,3)
+        c.rect(d,-width/2,len,width)
+        if(p.critical)c.rect(d+len+2.7,-width/2,4.4,width)
         c.rotate(Math.PI/2)
       }
+      c.lineWidth=2.2;c.strokeStyle='#0a1218d9';c.stroke()
+      c.fillStyle=p.frag?'#ff5941':p.critical?'#ffc363':white;c.fill()
       c.rotate(-Math.PI/4)
     }
     c.globalAlpha=1
+    outlined(c)
     for(const arc of this.arcs){
       const age=sim.time-arc.t
       if(age>=1.1||age<0)continue
       const a=arc.dir+p.yaw-Math.PI*.5,r=83+6*clamp(1-age*6)*this.settings.motion
       c.globalAlpha=clamp((1.1-age)*1.6)
-      ring(c,0,0,r,a-.34,a+.34,'#ff2c34',4.8)
-      ring(c,0,0,r-4,a-.14,a+.14,'#ffb49e',1.9)
+      const span=.19+.22*arc.power
+      ring(c,0,0,r,a-span,a+span,'#ff3f34',2.1+4.2*arc.power)
+      ring(c,0,0,r-4,a-.13,a+.13,'#ffe0cb',1.75)
     }
     c.globalAlpha=1
     if(p.reload>0){
@@ -612,9 +625,14 @@ export class Hud {
       const age=sim.time-entry.t
       if(age>1.65||age<0)continue
       c.globalAlpha=clamp((1.65-age)*2.8)
-      const x=Math.min(w*.15,113),y=11-10*age*this.settings.motion+i*23
-      text(c,'+'+entry.value,x,y,21,amber)
-      if(!this.narrow&&!this.small)text(c,entry.label.toUpperCase(),x+55,y,15,white)
+      const small=this.small||this.narrow
+      const kick=motion*Math.exp(-20*age)
+      const x=Math.min(w*.13,109),y=-5-12*age*motion+i*(small?21:38)+4*kick
+      text(c,'+'+entry.value,x,y,22+5*kick,amber)
+      if(!this.narrow){
+        text(c,entry.label.toUpperCase(),x+54,y,small?14:16,white,'left',.83,114)
+        if(entry.target&&!small)code(c,entry.target,x+55,y+17,12,muted,'left',.25,116)
+      }
     }
     c.restore()
   }
@@ -705,36 +723,64 @@ export class Hud {
     const pad=input.padPrevious.length,touch=input.touchMode
     const {index,primary}=input.respawn||p
     const preset=this.settings.presets?.[index]
-    const span=Math.min(454,w-34),left=-span/2,step=span/3
-    const y=h*(this.small?.48:.52)
-    const rowH=touch?58:46
+    const span=Math.min(612,w-34),right=span/2,left=-right,step=span/3
+    const compact=h<540||span<490
+    const header=compact?65:82,nav=touch?55:44,row=compact?86:111
+    const top=header+nav,height=top+row
+    const y=Math.round(Math.max(this.scoreBottom+10,Math.min(h*.66-height/2,h-height-64)))
+    const remaining=clamp(time/duration)
     c.save()
     c.translate(w*.5,y)
-    inset(c,'#091112f2',left,-79,span,80)
-    code(c,'ELIMINATED BY',left+17,-58,13,muted,'left',1.15)
-    text(c,p.attacker||teamNames[1-p.team],left+17,-29,29,red,'left',.5,span*.6)
-    code(c,'RESPAWN',-left-17,-58,13,muted,'right',1.15)
-    text(c,time.toFixed(1)+' s',-left-17,-29,29,cream,'right',.4)
-    inset(c,'#495051',left,0,span,3)
-    inset(c,orange,left,0,span*clamp(1-time/duration),3)
-    inset(c,'#1a2424f5',left,6,span,rowH)
-    const mid=6+rowH/2
+    const shade=c.createLinearGradient(0,0,0,height)
+    shade.addColorStop(0,'#091318f7')
+    shade.addColorStop(1,'#0d1c22ea')
+    c.shadowColor='#01060877';c.shadowBlur=22
+    inset(c,shade,left,0,span,height)
+    c.shadowBlur=0
+    const cy=header/2-1
+    inset(c,red,left,0,4,header-3)
+    crest(c,1-p.team,red,left+37,cy,compact?30:37)
+    inset(c,'#ffffff30',left+68,cy-19,1,38)
+    code(c,'ELIMINATED BY',left+84,cy-15,12,muted,'left',1.4)
+    text(c,p.attacker||teamNames[1-p.team],left+84,cy+8,compact?26:31,white,'left',.35,span-265)
+    const radius=compact?23:29,cx=right-radius-18
+    code(c,'RESPAWN',cx-radius-14,cy,13,cream,'right',1.25)
+    ring(c,cx,cy,radius,0,PI2,'#ffffff2b',3)
+    ring(c,cx,cy,radius,-PI2/4,PI2*(remaining-.25),orange,3)
+    text(c,(Math.ceil(time*10)/10).toFixed(1),cx,cy,compact?22:27,white,'center',.4)
+    inset(c,'#425052',left,header-3,span,3)
+    inset(c,orange,left,header-3,span*(1-remaining),3)
+    const mid=header+nav/2
     const label=preset?String(index+1).padStart(2,'0')+'   '+preset.name.toUpperCase():'CUSTOM PRIMARY'
-    text(c,label,0,mid,21,cream,'center',1,span-140)
+    text(c,label,0,mid,20,cream,'center',1.3,span-160)
     for(const sign of [-1,1]){
-      const x=sign*(-left-17)
+      const x=sign*(right-19)
       polygon(c,[[x-sign*6,mid-7],[x,mid],[x-sign*6,mid+7]],orange,2.5)
       if(!touch)code(c,(pad?['LB','RB']:['Q','E'])[sign>0?1:0],x-sign*26,mid,14,white,'center')
     }
     const keys=pad?['←','↓','→']:['1','2','3']
-    const top=9+rowH
     for(let i=0;i<3;i++){
-      const picked=primary===i,x=(i-1)*step
-      inset(c,picked?cream:'#091112ef',x-step/2+1,top,step-2,rowH)
-      if(picked)inset(c,orange,x-step/2+1,top,5,rowH)
-      text(c,(touch?'':keys[i]+'   ')+weapons[i].name,x,top+rowH/2,18,picked?navy:white,'center',.65,step-14)
+      const picked=primary===i,x=(i-1)*step,a=x-step/2+2
+      inset(c,picked?cream:'#17282df7',a,top,step-4,row-2)
+      const width=Math.min(step-26,(row-37)*640/288),dh=width*288/640
+      if(this.arsenal.naturalWidth){
+        c.shadowColor='#0006';c.shadowBlur=5;c.shadowOffsetY=3
+        c.drawImage(this.arsenal,0,i*288,640,288,x-width/2,top+(row-31-dh)/2,width,dh)
+        c.shadowBlur=c.shadowOffsetY=0
+      }
+      const color=picked?navy:white
+      if(picked){
+        inset(c,orange,a,top,step-4,4)
+        const u=a+step-20
+        polygon(c,[[u-9,top+15],[u-5,top+19],[u+2,top+11]],navy,2.4)
+      }
+      if(!touch){
+        inset(c,picked?navy:'#35494f',a+10,top+row-31,22,21)
+        text(c,keys[i],a+21,top+row-21,16,white,'center')
+      }
+      text(c,weapons[i].name,x+(touch?0:9),top+row-20,compact?17:19,color,'center',.7,step-(touch?12:55))
     }
-    input.choice={x:(w-span)*.5*scale,top:(y+6)*scale,y:(y+top)*scale,w:span*scale,h:rowH*scale}
+    input.choice={x:(w-span)*.5*scale,top:(y+header)*scale,y:(y+top)*scale,w:span*scale,h:row*scale}
     c.restore()
   }
   result(sim){

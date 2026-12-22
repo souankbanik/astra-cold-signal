@@ -3,7 +3,7 @@
 import * as T from 'three'
 import { writeFileSync, readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
-import { gzipSync } from 'node:zlib'
+import { gzipSync, gunzipSync } from 'node:zlib'
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
 
@@ -140,7 +140,7 @@ function caps(buf,mat,b,z,distance,reverse,inner,edge) {
   } else {
     // A border for large exposed surfaces retains a tight crevice gradient.
     const width = new T.Box2().setFromPoints(outer).getSize(new T.Vector2())
-    const border = min(width.x,width.y)>.75 && len<18 ? min(.125,min(width.x,width.y)*.14) : 0
+    const border = distance>0 && min(width.x,width.y)>.75 && len<18 ? min(.125,min(width.x,width.y)*.14) : 0
     let tex=outer
     if(border>0) {
       const insetPts=pts.map((p,i)=>face(i,distance+border))
@@ -296,7 +296,30 @@ export function patch(sample,mat,nx,ny,width,height) {
   }
 }
 
-export function emit(filename='arc7', islands={}) {
+export const indexCount = () => batch('cerakote').idx.length
+
+// Keep other authors' baked groups and their camera cutoffs byte-identical.
+function retainOtherParts(path, groups, chunks, firstPersonIndices) {
+  const data=gunzipSync(readFileSync(path))
+  let cursor=4+data.readUInt32LE(0)
+  const old=JSON.parse(data.subarray(4,cursor))
+  const changed=new Set(groups.map(g=>g[0]))
+  for(const [key,n] of Object.entries(old.firstPersonIndices||{})){
+    if(!changed.has(key))firstPersonIndices[key]=n
+  }
+  for(const record of old.groups){
+    const [name,,n,count]=record
+    const end=cursor+22*n+count*(n<=65535?2:4)
+    if(!changed.has(name)){
+      groups.push(record)
+      chunks.push(data.subarray(cursor,end))
+    }
+    cursor=end
+  }
+  if(cursor!==data.length)throw Error('Unexpected packed mesh size')
+  decals.push(...old.decals.filter(d=>!changed.has(d.part)))
+}
+export function emit(filename='arc7', islands={}, firstPersonIndices={}, partial=false) {
   // Ambient visibility is baked only in development; the game only decodes an asset.
   const meshes=[...batches.values()]
   let total=0,faces=0
@@ -345,9 +368,11 @@ export function emit(filename='arc7', islands={}) {
     append(u16?new Uint16Array(b.idx):new Uint32Array(b.idx))
     start+=n
   }
-  const header=Buffer.from(JSON.stringify({groups,decals}), 'utf8')
+  const path=work('../../public/viewmodel/'+filename+'.mesh')
+  if(partial)retainOtherParts(path,groups,chunks,firstPersonIndices)
+  const header=Buffer.from(JSON.stringify({groups,decals,firstPersonIndices}), 'utf8')
   const file=Buffer.concat([Buffer.from(new Uint32Array([header.length]).buffer),header,...chunks])
   const final=gzipSync(file,{level:9})
   console.log('Mesh package',Math.round(final.length/1024),'KiB')
-  writeFileSync(work('../../public/viewmodel/'+filename+'.mesh'),final)
+  writeFileSync(path,final)
 }

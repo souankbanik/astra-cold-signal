@@ -2,8 +2,10 @@ import * as T from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {weapons} from '../game/weapons.js'
 import {asset} from '../assets.js'
+import {loadReflection} from '../world/reflections.js'
+import {loadFile,withDeadline} from '../loading.js'
 import {loadModel} from '../viewmodel/finish.js'
-import {applyTransfers,createReadout} from '../viewmodel/marking.js'
+import {applyTransfers,createReadout,createVexGauge} from '../viewmodel/marking.js'
 import {fittings} from './fittings.js'
 import {rig} from './rig.js'
 import {outfit} from './outfit.js'
@@ -18,7 +20,7 @@ function addGesture(gun,take,frame,gain){
   gun.position.x+=delta(0);gun.position.y+=delta(1);gun.position.z+=delta(2)
   gun.rotation.set(gun.rotation.x+delta(3),gun.rotation.y+delta(4),gun.rotation.z+delta(5),'ZYX')
 }
-function environment(){
+export function environment(){
   const canvas=document.createElement('canvas')
   canvas.width=1024;canvas.height=512
   const c=canvas.getContext('2d')
@@ -64,28 +66,25 @@ function mist(scene){
   }
 }
 
-export async function createStage(settings,foley){
+export async function createStage(settings,foley,needed=()=>true){
   const canvas=document.getElementById('operator-view')
-  const renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true,powerPreference:'high-performance'})
-  renderer.toneMapping=T.ACESFilmicToneMapping
-  renderer.toneMappingExposure=1.08
-  renderer.shadowMap.enabled=true
-  renderer.shadowMap.type=T.PCFShadowMap
-  renderer.shadowMap.autoUpdate=false
   const camera=new T.PerspectiveCamera(26,1,.03,10)
   const scene=new T.Scene(),actor=new T.Group(),gun=new T.Group(),parts={}
-  scene.environment=environment()
+  const lighting=loadReflection('hangar').catch(()=>null)
   scene.environmentIntensity=.64
   const groups=names.map(list=>{
     const group=new T.Group()
     for(const name of list)group.add(parts[name]=new T.Group())
     gun.add(group);return group
   })
-  const [{scene:model},arsenal]=await Promise.all([
-    new GLTFLoader().loadAsync(asset('/art/rook.glb')),loadModel(parts)
-  ])
+  const character=loadFile(asset('/art/rook.glb')).then(file=>file.arrayBuffer()).then(buffer=>new GLTFLoader().parseAsync(buffer,''))
+  const [{scene:model},arsenal,probe]=await Promise.all([character,loadModel(parts),lighting])
+  scene.environment=probe?.texture??environment()
+  await new Promise(resolve=>requestAnimationFrame(resolve))
+  if(!needed())return null
   const body=rig(model),details=outfit(model,body.bones,arsenal.materials)
   createReadout(parts.body)(weapons[0].mag,0)
+  createVexGauge(parts.vex,weapons[1].mag)(weapons[1].mag)
   // Markings on the camera-facing receiver side. Keep the type readable.
   const reverse=arsenal.decals.filter(d=>['arcLogo','unitCode','danger','vex','rail'].includes(d.id)).map(d=>{
     const matrix=d.matrix.slice()
@@ -167,7 +166,7 @@ export async function createStage(settings,foley){
   scene.traverse(o=>{if(o.isMesh&&o.receiveShadow)receivers.push(o)})
   const turntable=new T.Group()
   scene.add(turntable)
-  let frameSize=0
+  let frameSize=0,rifleHold=0
   let offset=0,mass=0,optic=1,gripShift=0
   let check=0,reach=0,gestureFrame=0,inspectionGain=0
   let previous=-1,current=-1,next=-1,swap=0,focus=0,inspect=false,isolated=false,deployTime=-1
@@ -185,6 +184,7 @@ export async function createStage(settings,foley){
     next=id
     if(immediate||current<0){
       change(id);swap=0
+      rifleHold=Number(id===2)
       mass=[0,.022,-.011][id]
       offset=[.032,.055,-.004][id]
       optic=[1.18,1.12,1.46][id]
@@ -251,18 +251,16 @@ export async function createStage(settings,foley){
     section=ease(section,active?1:0)
     panel=ease(panel,drawer||state==='network'?1:0)
     yaw=ease(yaw,wantedYaw,16);pitch=ease(pitch,wantedPitch,16);zoom=ease(zoom,wantedZoom,12)
-    const oldPhase=breathing
     breathing=(breathing+dt*motion*(.268+.016*Math.sin(.37*time)))%1
-    if(oldPhase>breathing&&!isolated)foley('breath',.13,.07)
     const breath=Math.cos(breathing*2*Math.PI)
     if(time>until){
       down=!down
       until=time+(down?1.8+2*Math.random():3+4*Math.random())
-      if(down)foley('suit',.105,-.17,.74)
+      if(down)foley('kitCloth',.075,-.17)
     }
     const deploying=deployTime>=0
     if(deploying){
-      if(deployTime<.56&&deployTime+dt>=.56)foley('rack',.3,.08)
+      if(deployTime<.56&&deployTime+dt>=.56)foley('kitLatch',.23,.08)
       const progress=parseFloat(document.querySelector('#loading-line b').style.width)/100||0
       deployTime+=dt
       departure=ease(departure,Math.min(1,deployTime*.41+progress*.4),8)
@@ -275,9 +273,9 @@ export async function createStage(settings,foley){
     if(inspect)gestureFrame=focus*24
     inspectionGain=ease(inspectionGain,inspect?1:0,14)
     if(!quiet&&focus>prev){
-      if(prev<.74&&focus>=.74)foley('eject',.24,.09)
-      if(prev<1.21&&focus>=1.21)foley('seat',.36,.11)
-      if(prev<1.54&&focus>=1.54)foley('lock',.27,.04)
+      if(prev<.74&&focus>=.74)foley('kitSling',.14,.09)
+      if(prev<1.21&&focus>=1.21)foley('kitLatch',.21,.11)
+      if(prev<1.54&&focus>=1.54)foley('kitTick',.1,.04)
     }
     // Returning from the turntable must not replay the mechanical check.
     // On an interruption, seat the magazine before releasing the grip.
@@ -291,15 +289,12 @@ export async function createStage(settings,foley){
     }
     const isolate=smooth(focus,1.52,2.29)
     frameSize=ease(frameSize,[.38,0,1][current],8)
-    const was=swap
     const speed=[1.04,.82,1.23][next]
-    if(next!==current&&swap===0)foley('suit',.21,-.08)
     swap=quiet?Number(next!==current):clamp(swap+(next===current?-1:1)*2*dt/speed,0,1)
     if(swap===1&&next!==current){
       change(next)
-      foley('seat',.27,.08,weapons[current].pitch)
+      foley(['kitArc','kitVex','kitRail'][current],.23,.06)
     }
-    if(was>.25&&swap<=.25)foley(['lock','release','rack'][current],.19,.11,weapons[current].pitch)
     const dip=smooth(swap,.14,.96)
     const nod=smooth(swap,0,.42)
     glance=ease(glance,deploying?0:down||study>.01?.92:.43,4.8)
@@ -325,9 +320,13 @@ export async function createStage(settings,foley){
     // The compact stock can tuck inboard. Move the whole hold forward
     // with the cant so the butt stays clear of the shoulder harness.
     const tuck=clamp(mass/.022,0,1)*(1-study)*(1-dip)
-    const center=offset+.029*frameSize+.01*dip+.022*tuck
-    gun.position.set(center+.008*Math.sin(time*.53),1.354+weight*.7+breath*.007-.126*dip+.105*study+.045*brace,.205+.015*breath+.035*study+.058*tuck)
-    gun.rotation.set(.08+.29*study-.21*check,-1.32+.078*Math.sin(time*.46)+.23*study+.235*tuck,tilt-.049*tuck,'ZYX')
+    // The deep Frostline magazine needs clearance in front of the chest rig.
+    // Move the shared hand target with the rifle and preserve the inspection pivot.
+    rifleHold=ease(rifleHold,Number(current===2),12)
+    const carry=rifleHold*(1-study)
+    const center=offset+.029*frameSize+.01*dip-.037*tuck-.056*carry
+    gun.position.set(center+.008*Math.sin(time*.53),1.354+weight*.7+breath*.007-.126*dip+.105*study+.045*brace,.205+.015*breath+.035*study+.123*tuck+.115*carry)
+    gun.rotation.set(.08+.29*study-.21*check,-1.32+.078*Math.sin(time*.46)+.23*study+.235*tuck+.20*carry,tilt-.049*tuck,'ZYX')
     if(!quiet){
       const gain=[1,1.08,.78][current]*motion
       addGesture(gun,gestures.inspect,gestureFrame,gain*inspectionGain)
@@ -355,9 +354,16 @@ export async function createStage(settings,foley){
     }
     actor.scale.x=1+.055*(1-study)
     actor.rotation.y=(yaw+.075-.21*section)*(1-study)
-    const pos=portrait?.5:lerp(.665,.514,section)+.055*panel+.044*depart
+    // Follow the forward carry during rotation so the stock clears the rack.
+    const orbitOffset=.06*(carry+tuck)*Math.sin(yaw)
+    const pos=portrait?.5:lerp(.665,.514-orbitOffset,section)+.055*panel+.044*depart
     let height=1.39+(portrait?(active?-.175:-.21):0)+.026*section+.06*depart+.055*panel
-    const depth=2.31+.21*(1-section)-.62*depart-.18*panel+.29*frameSize-.105*dip
+    // Leave both ends inside the gap between the rack and stats at rest.
+    const compact=w<=950||h<=600
+    const rifleSpace=carry*clamp((compact?7.74:7.28)/Math.max(aspect,1.64)-2.9,.34,1.72)
+    const smgSpace=tuck*clamp((compact?4.6:4.33)/Math.max(aspect,1.64)-2.19,.055,.61)
+    const clearance=portrait?0:section*(rifleSpace+smgSpace)
+    const depth=2.31+clearance+.21*(1-section)-.62*depart-.18*panel+.29*frameSize-.105*dip
     height+=.074*dip-.06*frameSize
     const framing=portrait?Math.max(1,.83/aspect,active?1.72:1.58):Math.max(h<=410?1.055:1,1.64/aspect)
     const inspection=optic*Math.max(1,1.75/aspect)
@@ -376,9 +382,17 @@ export async function createStage(settings,foley){
     renderer.render(scene,camera)
     if(!canvas.classList.contains('ready'))canvas.classList.add('ready')
   }
+  await new Promise(resolve=>requestAnimationFrame(resolve))
+  if(!needed())return null
+  const renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true,powerPreference:'high-performance'})
+  renderer.toneMapping=T.ACESFilmicToneMapping
+  renderer.toneMappingExposure=1.08
+  renderer.shadowMap.enabled=true
+  renderer.shadowMap.type=T.PCFShadowMap
+  renderer.shadowMap.autoUpdate=false
   select(settings.primary,true)
   camera.position.set(0,1.33,2.8)
-  await renderer.compileAsync(scene,camera)
+  await withDeadline(renderer.compileAsync(scene,camera),22000,'Operator preview')
   function dispose(){
     const resources=new Set([scene.environment,key.shadow,arsenal.rime])
     scene.traverse(o=>{
@@ -398,8 +412,8 @@ export async function createStage(settings,foley){
     canvas.onpointermove=canvas.onpointerdown=canvas.onlostpointercapture=canvas.onwheel=null
   }
   return {draw,select,turn,reset,dispose,zoom:zoomBy,
-    deploy(){deployTime=departure=0;reset();foley('secure',.32)},
+    deploy(){deployTime=departure=0;reset()},
     cancel(){deployTime=-1;departure=0},
-    inspect(value){inspect=value;reset();foley(value?'release':'suit',.26,.04)}
+    inspect(value){inspect=value;reset()}
   }
 }

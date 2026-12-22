@@ -6,7 +6,15 @@ import {VoicePool,battleGain,cutoff,earRange,panFor} from './voices.js'
 import {asset} from '../assets.js'
 
 const layers=['carbine','vector','lance','hammer']
-const files='carbine vector lance hammer tag crit resolve eject seat rack unholster swing strike tread0 tread1 tread2 sonar siren uplink arc0 arc1 arc2 cast whiz clang chip confirm fracture hurt heart snow0 snow1 snow2 snow3 land slide suit lock release seal charging pulse hover ui secure wind blizzard lift'.split(' ')
+const files='carbine vector lance hammer tag crit resolve eject seat rack unholster swing strike tread0 tread1 tread2 sonar siren uplink arc0 arc1 arc2 cast whiz clang chip confirm fracture hurt heart snow0 snow1 snow2 snow3 land slide suit lock release seal charging pulse ui secure wind blizzard lift'.split(' ')
+// Reuse short sampled cues across menus. Never route them through the muffled match bus.
+const menuCues={
+  hover:['kitTick',.06], adjust:['kitTick',.09],
+  press:['kitLatch',.2], on:['kitLatch',.2], off:['kitTick',.18],
+  open:['kitCloth',.22], back:['kitSling',.15],
+  select:['kitTick',.15], save:['kitArc',.23],
+  deploy:['kitRail',.29], pause:['kitSling',.23], resume:['kitVex',.19]
+}
 const scores=['ice','contact','victory','defeat']
 const lane=(context,volume,target)=>{
   const gain=context.createGain()
@@ -31,7 +39,7 @@ export class Mixer {
   }
   preload(){
     if(this.requested)return this.requested
-    const queue=[...new Set(['ui','ice','contact','wind','arc0','lift','radio-ready',...files,
+    const queue=[...new Set([...Object.values(menuCues).map(c=>c[0]),'ui','ice','contact','wind','arc0','lift','radio-ready',...files,
       ...Object.keys(comms).map(k=>'radio-'+k),...scores])]
     const run=async()=>{
       while(queue.length){
@@ -54,6 +62,10 @@ export class Mixer {
     this.raw.delete(name)
     try{
       this.bank.set(name,await this.ctx.decodeAudioData(data))
+      if(this.pendingCue?.clip===name){
+        if(performance.now()<this.pendingCue.until)this.pendingCue.play()
+        this.pendingCue=null
+      }
       if(['ice','contact','lift','wind','blizzard'].includes(name))this.loops()
     }catch(e){console.warn('Could not decode audio',name,e.message)}
   }
@@ -102,18 +114,6 @@ export class Mixer {
     this.helicopter=lane(c,0,this.low)
     this.airPan=c.createStereoPanner()
     this.airPan.connect(this.helicopter)
-    // Band-limited breath through the mask. A short random source avoids
-    // a perceptible loop while keeping the cue on the normal effect bus.
-    const hiss=c.createBuffer(1,Math.floor(c.sampleRate*1.37),c.sampleRate)
-    const samples=hiss.getChannelData(0)
-    let low=0,mid=0
-    for(let i=0;i<samples.length;i++){
-      const t=i/samples.length,air=Math.random()*2-1
-      low+=.038*(air-low)
-      mid+=.182*(air-mid)
-      samples[i]=(mid-low)*Math.sin(Math.PI*t)**1.4*(1-t)*.87
-    }
-    this.bank.set('breath',hiss)
     this.configure()
     this.screen(this.current)
     const pending=Array.from(this.raw.keys())
@@ -148,8 +148,14 @@ export class Mixer {
     if(!this.lift && this.bank.has('lift'))this.lift=loop('lift',this.airPan,c.currentTime+.03)
   }
   screen(next) {
+    const previous=this.current
     this.current=next
     if(!this.ctx)return
+    if(next!==previous){
+      if(next==='paused')this.ui('pause')
+      if(next==='playing'&&previous==='paused')this.ui('resume')
+      if(next==='loading')this.ui('deploy')
+    }
     const t=this.ctx.currentTime
     this.ambient.gain.cancelScheduledValues(t)
     const play=next==='playing',menu=next==='menu',pause=next==='paused'
@@ -204,17 +210,28 @@ export class Mixer {
     this.focusUntil=Math.max(this.ctx.currentTime+seconds,this.focusUntil)
   }
   staging(name,amount=.25,pan=0,rate=1){
-    if(!this.ctx||this.settings.muted||!['loading','menu','network'].includes(this.current)&&!(name==='rack'&&this.current==='playing'))return
+    if(!this.ctx||this.settings.muted||!['loading','menu','network'].includes(this.current)&&!(name==='kitLatch'&&this.current==='playing'))return
     if(amount>.2&&this.current!=='playing'){
       const t=this.ctx.currentTime,g=this.ambient.gain
       g.cancelScheduledValues(t)
       g.setTargetAtTime(.33,t,.045)
       g.setTargetAtTime(this.current==='network'?0:.6,t+.31,.25)
     }
-    this.play(name,amount,rate*(.96+.08*Math.random()),pan)
+    this.play(name,amount,rate,pan)
   }
   ui(name){
-    if(this.ctx)this.play(name,name==='hover'?.14:.32,.956+Math.random()*.088,0,this.master)
+    if(!this.ctx||this.settings.muted||document.hidden)return
+    const [clip,gain]=menuCues[name]
+    const now=this.ctx.currentTime
+    const quiet=name==='hover'||name==='adjust'
+    if(quiet&&now-(this.lastMenuSound??-1)<.095)return
+    if(!quiet&&this.lastMenuCue==='save'&&now-this.lastMenuSound<.09)return
+    if(name===this.lastMenuCue&&now-this.lastMenuSound<.055)return
+    this.lastMenuSound=now
+    this.lastMenuCue=name
+    const play=()=>this.play(clip,gain,1,0,this.master)
+    if(this.bank.has(clip))play()
+    else if(!quiet)this.pendingCue={clip,play,until:performance.now()+180}
   }
   event(e,p){
     if(!this.ctx)return

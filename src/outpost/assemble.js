@@ -9,7 +9,9 @@ import { perimeter } from './perimeter.js'
 import { atmosphere } from './atmosphere.js'
 import { cover } from './cover.js'
 
-export function createOutpost(scene) {
+// The authoring tools can still build synchronously. During play, split
+// the expensive procedural work at natural boundaries so input can run.
+function* assemble(scene) {
   const layout = createLayout()
   const group = new Group()
   group.name = 'Kestrel Ridge / Research Station 07'
@@ -23,11 +25,31 @@ export function createOutpost(scene) {
     else cover(g,item)
     if (item.variant === 'comms') radome(g.at(.53,item.height,.311),3.56)
     contact(g,width,depth,item.kind === 'building' ? .97 : .52)
+    yield
   }
   array(shop)
+  yield
   perimeter(shop)
-  shop.finish(group)
+  yield
+  yield* shop.finishBatches(group)
   const update = atmosphere(group,shop)
   scene.add(group)
   return { ...layout, group, ready, update }
+}
+export function createOutpost(scene){
+  const work=assemble(scene)
+  let step
+  do{step=work.next()}while(!step.done)
+  return step.value
+}
+export async function prepareOutpost(scene,yieldTask){
+  const work=assemble(scene)
+  let start=performance.now(),step
+  while(!(step=work.next()).done){
+    if(performance.now()-start>14){
+      await yieldTask()
+      start=performance.now()
+    }
+  }
+  return step.value
 }

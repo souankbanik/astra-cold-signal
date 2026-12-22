@@ -1,15 +1,11 @@
 import * as T from 'three'
-import {gunzipSync} from 'three/addons/libs/fflate.module.js'
-import {asset} from '../assets.js'
+import {packedBytes} from './packed.js'
 
 // Reuse the station's HDR reflection instead of rendering the entire outpost
 // six extra times on every cold start. Regenerate with qa/bake-probe.mjs.
-export async function loadReflection() {
-  if(import.meta.env.DEV&&new URLSearchParams(location.search).has('bake'))return null
-  const response=await fetch(asset('/terrain/ridge.bin'))
-  if(!response.ok)return null
-  const raw=new Uint8Array(await response.arrayBuffer())
-  const bytes=raw[0]===31&&raw[1]===139?gunzipSync(raw):raw
+export async function loadReflection(name='ridge') {
+  if(name==='ridge'&&import.meta.env.DEV&&new URLSearchParams(location.search).has('bake'))return null
+  const bytes=await packedBytes('/terrain/'+name+'.bin')
   const lut=Uint16Array.from({length:256},(_,i)=>T.DataUtils.toHalfFloat(Math.expm1(i/34)/30))
   const faces=Array.from({length:6},()=>({width:256,height:256,mipmaps:[]}))
   let offset=0

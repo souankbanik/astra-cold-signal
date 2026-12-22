@@ -3,7 +3,7 @@
  * worker, filesystem requests, an install or a running server. The document
  * owns all Blob URLs, so unloading it also releases its content.
  */
-import {deliveryFile} from './delivery-textures.mjs'
+import {deliveryFile,deliveryPath} from './delivery-textures.mjs'
 import { build } from 'vite'
 import {readFile,writeFile,readdir,mkdir} from 'node:fs/promises'
 import {join,extname,relative} from 'node:path'
@@ -33,7 +33,8 @@ for(const file of await readdir(dir,{recursive:true,withFileTypes:true})){
   if(!file.isFile()||!(ext in typeMap))continue
   const key='/'+relative(dir,full).split('\\').join('/')
   if(key.startsWith('/night/'))continue
-  assets[key]=[typeMap[ext],(await deliveryFile(key.slice(1))).toString('base64')]
+  const outputKey='/'+deliveryPath(key.slice(1))
+  assets[outputKey]=[typeMap[extname(outputKey)],(await deliveryFile(key.slice(1))).toString('base64')]
 }
 function dataUri(name){
  const [type,b64]=assets[name]
@@ -45,11 +46,21 @@ if(/url\(["']?\/assets\//.test(style))throw Error('Unresolved CSS URL')
 html=html.replace('</head>',()=>'<link rel="icon" href="'+dataUri('/art/mark.svg')+'"><style>'+style+'</style></head>')
 const boot=`
 window.ASTRA_ASSETS=Object.create(null)
-for(const [name,[mime,b64]] of Object.entries(${JSON.stringify(assets)})) {
-  const bin=atob(b64)
-  const bytes=new Uint8Array(bin.length)
-  for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i)
-  window.ASTRA_ASSETS[name]=URL.createObjectURL(new Blob([bytes],{type:mime}))
+for(const [name,entry] of Object.entries(${JSON.stringify(assets)})) {
+  // Defer each decode until the corresponding asset is first needed.
+  Object.defineProperty(window.ASTRA_ASSETS,name,{configurable:true,enumerable:true,get(){
+    const [mime,b64]=entry
+    let bytes
+    if(Uint8Array.fromBase64)bytes=Uint8Array.fromBase64(b64)
+    else{
+      const bin=atob(b64)
+      bytes=new Uint8Array(bin.length)
+      for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i)
+    }
+    const value=URL.createObjectURL(new Blob([bytes],{type:mime}))
+    Object.defineProperty(window.ASTRA_ASSETS,name,{value,enumerable:true})
+    return value
+  }})
 }
 `
 const escape=script=>script.replaceAll('</script','<\\/script')

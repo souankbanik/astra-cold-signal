@@ -1,11 +1,11 @@
 // Offline authoring in the same centimetre coordinates as the ARC-7 and gloves.
-// node qa/viewmodel/arsenal.mjs [--fast | --proof]
+// node qa/viewmodel/arsenal.mjs --vex [--fast | --proof] to rebuild only VEX-9.
+// A full legacy rebuild also needs frostline.py to restore Kestrel-M4.
+import {buildVex} from './vex.mjs'
 import {block,disc,plate,rect,at,side,right,top,group,sticker,finish,light,emit,PI} from './forge.mjs'
 import {shadow,rubber,tire,graphite,carbon,pitch,gunmetal,chalk,silver,brushed,
   copper,orange,amber,hard,ice,aqua,hot,screen,fastener,gripBand} from './palette.mjs'
 
-const marine=finish(0x166076,.4,.52,.9)
-const cobalt=finish(0x249caa,.37,.34,.8)
 const ceramic=finish(0xc8d3d6,.45,.18,.66)
 const bronze=finish(0xbd863c,.34,.71,.8)
 const steel=finish(0x586573,.38,.7,.8)
@@ -60,61 +60,11 @@ function cell(id,mat,led,x,z){
   })
 }
 
-// Short-stroke receiver, ribbed telescoping stock and an open reflex bridge.
-batch(1,'vex',()=>{
-  grip()
-  stock(marine,9)
-  block([0,-3.25,-11.6],[5.95,6.56,43.1],pitch,.18,1.17)
-  block([0,-.84,-11.05],[5.61,3.42,42.2],ceramic,.132,.83)
-  block([0,-4.61,-.68],[6.67,3.23,19.9],marine,.14,.53)
-  block([0,.51,-11.6],[4.87,.99,40.47],carbon,.07,.31)
-  for(const s of [-1,1]){
-    const face=s<0?side:right
-    at([s*3.053,-1.07,-.38],face,()=>{
-      block([0,0,0],[19.71,2.84,.64],ceramic,.074,.41)
-      block([-.63,0,.359],[16.64,1.82,.13],cobalt,.029,.33)
-      for(const z of [-8.92,8.77])fastener([z,0,.34],.29)
-      for(let i=0;i<4;i++)block([5.19+.56*i,0,.452],[.26,1.86,.13],i===0?aqua:graphite,.018,.03,[0,0,-.23])
-      block([-6.49,0,.456],[1.78,1.68,.16],pitch,.029,.19)
-      block([-6.49,0,.559],[1.29,1.31,.15],orange,.029,.14)
-      for(let k=0;k<3;k++)block([-6.93+k*.421,.02,.671],[.102,1.14,.074],amber,.012,.033)
-    })
-    block([s*3.23,-3.56,0],[.35,.31,18.88],graphite,.05,.07)
-    for(let j=0;j<8;j++){
-      const z=-12.66-j*2.54
-      block([s*2.93,-1.58,z],[1.11,3.05,2.19],ceramic,.25,.46)
-      block([s*3.47,-1.54,z],[.11,1.52,1.29],pitch,.045,.23)
-      block([s*3.536,-1.44,z],[.07,.443,.88],j%2?marine:cobalt,.018,.08)
-    }
-  }
-  plateID('vex',-3.549,-1.081,-1.26,9.9)
-  rail(-30,20,1.17)
-  gas(-35.1,5.73,2.11,steel,cobalt,1.02)
-  gas(-39,3.37,1.89,carbon,silver,1.08)
-  for(let i=0;i<3;i++)disc([0,-2.85,-38+i*.62],2.04,.32,pitch,22,.03,undefined,1.8)
-  block([0,.95,-31.34],[3.98,1.69,1.94],cobalt,.1,.31)
-  block([0,1.83,-31.34],[1.22,.19,1.22],ice,.04,.062)
-  // Open sight. Bicolour shoulders and a recessed power switch.
-  block([0,1.57,-1.6],[5.69,1.37,10.07],graphite,.13,.4)
-  block([0,2.35,-.15],[6.55,1.47,6.32],marine,.145,.4)
-  block([0,3.39,-.15],[6.32,1.14,5.21],carbon,.089,.31)
-  block([0,2.32,3.061],[4.88,.69,.173],shadow,.044,.17)
-  for(let i=0;i<8;i++)block([-1.73+i*.491,2.34,3.153],[.32,.163,.06],i<6?aqua:steel,.011)
-  at([0,6.8,-.36],[0,0,0],()=>{
-    const frame=(z,w,h,d,trim,mat)=>plate([0,0,z],rect(w,h,.91),d,mat,.044,undefined,rect(w-trim,h-trim,.69))
-    frame(-.55,8.5,6.73,2.04,1.32,pitch)
-    frame(.54,8.62,6.83,.31,1.16,steel)
-    frame(.734,8.45,6.71,.13,.56,carbon)
-    frame(.781,7.77,6.03,.073,.33,cobalt)
-    for(const s of [-1,1]){
-      block([s*4.22,-.11,-.42],[.88,3.15,2.94],ceramic,.095,.29)
-      block([s*4.22,.02,1.06],[.42,2.08,.12],marine,.045,.11)
-      block([s*4.22,.63,1.13],[.19,.67,.061],aqua,.013)
-      fastener([s*3.76,-2.47,.85],.152)
-    }
-  })
-})
-cell(1,marine,aqua,2.71,-11)
+const firstPersonIndices={vex:buildVex(batch)}
+if(process.argv.includes('--vex')){
+  emit('arsenal',islands,firstPersonIndices,true)
+  process.exit(0)
+}
 
 // Two independent accelerator rails, an exposed copper bus, turret and a
 // stepped rubber eyecup. The scope glass stays concentric with the aim ray.
@@ -225,4 +175,4 @@ batch(3,'slide',()=>{
   block([0,-1.41,5.74],[2.33,2.57,.12],pitch,.033,.35)
   for(let i=0;i<4;i++)block([0,-2.11+i*.45,5.81],[1.54,.16,.08],i?steel:aqua,.02,.035)
 })
-emit('arsenal',islands)
+emit('arsenal',islands,firstPersonIndices)

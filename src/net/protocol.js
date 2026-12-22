@@ -43,6 +43,8 @@ export function packFighter(p){
   const values=[p.id,p.team,p.name,flags,p.attacker]
   for(const k of core)values.push(round(p[k]))
   for(const k of stats)values.push(p.stats[k])
+  // Optional trailing fields preserve existing stat offsets on older clients.
+  values.push(round(p.slideBuffer),round(p.impactPower))
   return values
 }
 export function unpackFighter(values){
@@ -51,6 +53,8 @@ export function unpackFighter(values){
   let i=5
   for(const k of core)p[k]=values[i++]
   for(const k of stats)p.stats[k]=values[i++]
+  p.slideBuffer=values[i++]??0
+  p.impactPower=values[i]??.7
   return p
 }
 export function snapshot(sim,roundId,drain=true){

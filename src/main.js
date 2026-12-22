@@ -3,7 +3,13 @@ import './interface/touch.css'
 import './interface/teams.css'
 import './interface/staging.css'
 import './interface/deployment.css'
-import { $,bindMenu,preferences,recordRun,setProgress } from './interface/menu.js'
+import './interface/pause.css'
+import './interface/armory.css'
+import {asset} from './assets.js'
+import {withDeadline} from './loading.js'
+import {TEAMS,rulesets} from './game/rules.js'
+import {weapons} from './game/weapons.js'
+import { $,bindMenu,preferences,recordRun,setProgress,clock } from './interface/menu.js'
 import { Lobby } from './interface/lobby.js'
 import { Hud } from './interface/hud.js'
 import { Mixer } from './audio/mixer.js'
@@ -20,7 +26,7 @@ const visibility={
   menu:['home'],network:['home','online'],loading:['home','loading'],playing:[],paused:['cover','pause'],
   ending:[],summary:['cover','summary'],error:['cover','error'],
 }
-let entry,launchTime
+let entry,launchTime,progress=0,loadingError
 let state='menu',sim,gfx,world,graphicsReady
 let prev=0,accumulator=0,frozen=false,version=0,seed
 const input=new Input(canvas,settings,{
@@ -30,7 +36,7 @@ const input=new Input(canvas,settings,{
 const hud=new Hud($('hud'),settings,input)
 const menu=bindMenu(settings,{
   resume,deploy:e=>deploy(e),home,section:show,foley:(...args)=>sound.staging(...args),multiplayer:()=>lobby.open(),
-  hover(){sound.ui('hover')},
+  cue:name=>sound.ui(name),
   change(key){
     sound.configure()
     if(key==='quality')gfx?.configure()
@@ -60,9 +66,12 @@ function show(next){
   if(document.activeElement?.tagName==='BUTTON')document.activeElement.blur()
 }
 function failed(error){
+  if(state==='error')return
   console.error(error)
+  cancel()
   lobby.reset()
   show('error')
+  $('error').querySelector('h2').textContent='Deployment interrupted'
   const message=String(error.message||error)
   $('error').querySelector('p').textContent=/WebGL|context/i.test(message)?
     'WebGL 2 is unavailable. Enable graphics acceleration in a current browser, then try again.':
@@ -77,13 +86,35 @@ function home(){
   cancel();lobby.reset()
   show('menu');menu.refresh()
 }
+let pauseStamp=''
+function updatePause(){
+  const {stats,team,primary}=sim.player
+  const seconds=Math.ceil(Math.max(0,sim.remaining))
+  const stamp=[seconds,...sim.score,stats.score,stats.kills,stats.deaths,stats.assists,primary].join('/')
+  if(stamp===pauseStamp)return
+  pauseStamp=stamp
+  $('pause-ally').textContent=TEAMS[team]
+  $('pause-enemy').textContent=TEAMS[1-team]
+  $('pause-a').textContent=sim.score[team]
+  $('pause-b').textContent=sim.score[1-team]
+  $('pause-time').textContent=clock(seconds)
+  $('pause-goal').textContent='First to '+sim.goal
+  for(const field of ['score','kills','deaths','assists'])$('pause-'+field).textContent=stats[field]
+  $('pause-primary').textContent=weapons[primary].name
+  $('pause-weapon').style.backgroundPosition='center '+(primary*100/3)+'%'
+}
 function pause(){
   if(state!=='playing')return
   $('pause-title').textContent=sim.online?'Match menu':'Paused'
   $('restart').hidden=sim.online
-  $('leave').textContent=sim.online?'Leave room':'Main menu'
-  $('task').textContent=sim.online?'Room '+sim.roomCode+'  /  '+sim.size+'v'+sim.size+'\nThe match continues while this menu is open.':
-    'Solo 4v4  /  First to '+sim.goal+' points. Hold Tab for the team scoreboard.'
+  $('leave').querySelector('span').textContent=sim.online?'Leave room':'Main menu'
+  $('task').textContent=sim.online?'Match in progress · Room '+sim.roomCode:'Solo  /  '+rulesets[settings.difficulty].name
+  $('pause-mode').textContent='Team Deathmatch   /   '+sim.size+'v'+sim.size
+  $('pause-ridge').style.backgroundImage='url("'+asset('/terrain/north.webp')+'")'
+  $('pause-weapon').style.backgroundImage='url("'+asset('/art/arsenal.webp')+'")'
+  $('resume').querySelector('kbd').textContent=input.padPrevious.length?'A':'Enter'
+  pauseStamp=''
+  updatePause()
   show('paused')
   gfx.draw()
 }
@@ -93,7 +124,7 @@ function prime(e){
   show('loading')
   input.capture(e?.pointerType)
   input.touch.hidden=true
-  setProgress(.06,settings,lobby.room)
+  setProgress(Math.max(.06,progress),settings,lobby.room)
 }
 function resume(e){
   if(state!=='paused')return
@@ -135,13 +166,36 @@ function snapshot(msg){
   }else if(sim?.online)sim.apply(msg)
 }
 const frameWait=()=>new Promise(r=>requestAnimationFrame(r))
+function report(n){
+  progress=Math.max(progress,n)
+  if(state==='loading')setProgress(progress,settings,lobby.room)
+}
 async function init(){
   const {Graphics}=await import('./world/graphics.js')
-  gfx=new Graphics(canvas,settings)
-  world=await gfx.init(n=>setProgress(n,settings,lobby.room))
-  gfx.reactive.onSound=({point,kind,power})=>{
+  const graphics=new Graphics(canvas,settings)
+  const map=await graphics.init(report)
+  // Exercise the rarely used shaders before the first visible frame. This
+  // sample owns no active clock, scores, network connection or sound events.
+  const sample=new Simulation(map,{primary:settings.primary,seed:7})
+  graphics.sync(sample,TICK)
+  report(.936)
+  await graphics.warmUp(sample,report)
+  graphics.draw()
+  graphics.reset()
+  graphics.reactive.onSound=({point,kind,power})=>{
     if(sim)sound.local(kind==='can'?'clang':'chip',{point},sim.player,.45*power)
   }
+  if(loadingError)throw loadingError
+  gfx=graphics
+  world=map
+  report(.99)
+}
+function prepareArena(){
+  return graphicsReady??=withDeadline(init(),30000,'Arena preparation').catch(error=>{
+    // A background failure must leave the menu and settings usable.
+    loadingError=error
+    throw error
+  })
 }
 async function deploy(e,online=false){
   if(!online&&state==='summary'&&lobby.room){
@@ -161,19 +215,14 @@ async function deploy(e,online=false){
   sim=null
   try{
     if(!online)prime(e)
-    await frameWait()
-    await (graphicsReady??=init().catch(error=>{graphicsReady=null;throw error}))
+    if(!gfx)await frameWait()
+    if(loadingError)throw loadingError
+    await prepareArena()
     if(ticket!==version)return
     gfx.configure();gfx.resize();gfx.reset()
     hud.clear();hud.reset()
     const start=new Simulation(world,{difficulty:settings.difficulty,name:settings.name,primary:settings.primary,seed})
-    setProgress(.96,settings,lobby.room)
     gfx.sync(start,TICK)
-    if(!gfx.warmed){
-      await frameWait()
-      if(ticket!==version)return
-      gfx.warmUp(start)
-    }
     gfx.draw()
     setProgress(1,settings,lobby.room)
     await frameWait()
@@ -201,11 +250,16 @@ function play(dt){
         accumulator-=TICK
         for(const key of EDGES)held[key]=false
       }
+    }else if(!background){
+      // On high-refresh displays render mouse/touch travel immediately.
+      // Discrete presses stay queued for the next authoritative step.
+      input.applyLook(sim.player,0)
     }
   }else{
     sim.endTime+=Math.min(dt,.1)
     for(const p of sim.players){p.shot+=dt;p.hit+=dt;p.hurt+=dt;p.hitReact+=dt;if(p.death>=0)p.death+=dt}
   }
+  if(background)updatePause()
   if(!background)gfx.sync(sim,Math.min(dt,.079))
   for(const e of sim.events){
     hud.event(e,sim.time)
@@ -224,6 +278,7 @@ function play(dt){
   }
   if(state==='ending' && sim.endTime>=3){
     sim.isHost=!!lobby.room&&lobby.room.me===lobby.room.host
+    $('end-ridge').style.backgroundImage='url("'+asset('/terrain/north.webp')+'")'
     recordRun(settings,sim)
     show('summary')
   }
@@ -231,6 +286,15 @@ function play(dt){
 function frame(time){
   const dt=Math.max(0,(time-prev)*.001)
   prev=time
+  try{
+    renderFrame(time,dt)
+  }catch(error){
+    // Do not leave a frozen HUD if the renderer or a frame callback fails.
+    failed(error)
+  }
+  if(state!=='error')requestAnimationFrame(frame)
+}
+function renderFrame(time,dt){
   input.pollPad()
   if(entry){
     if(input.padPrevious.some(Boolean))skipEntry()
@@ -240,7 +304,6 @@ function frame(time){
     if(state==='playing'||state==='ending'||(state==='paused'&&sim?.online))play(dt)
     else if(state==='menu'||state==='network'||state==='loading')menu.draw(time)
   }
-  requestAnimationFrame(frame)
 }
 $('skip-entry').onclick=skipEntry
 document.addEventListener('pointerdown',skipEntry,true)
@@ -249,10 +312,15 @@ document.addEventListener('keydown',e=>{
   if(!e.repeat && ['menu','network','summary','paused'].includes(state))sound.enable()
 },true)
 document.addEventListener('click',e=>{
-  const button=e.target.closest('button')
-  if(!button||button.closest('#touch')||button.matches('#equip,#quick-equip,#inspect,#inspect-side,.armory,#deploy'))return
+  const b=e.target.closest('button:enabled')
+  if(!b||b.closest('#touch'))return
   sound.enable()
-  sound.ui('ui')
+  if(b.matches('#deploy,#restart,#resume,#retry,#launch,#kit-preview,#lobby-kit,#kit-back,#close,#go-back,#manage,#inspect,#inspect-side,#quick-equip,#equip,[data-dialog],#primaries button,#kit-tabs button,#previous-kit,#next-kit'))return
+  if(b.matches('#back-net,#leave,#return,#loading-cancel,#skip-entry'))sound.ui('back')
+  else if(b.matches('#save-kit,.kit-option,#copy-code,#copy-link'))sound.ui('save')
+  else if(b.matches('#multi,#host-room,#join-room'))sound.ui('open')
+  else if(b.matches('[role=switch]'))sound.ui(b.getAttribute('aria-checked')==='true'?'off':'on')
+  else sound.ui('press')
 },true)
 document.addEventListener('focusin',e=>{
   if(e.target.matches('button:focus-visible,[data-pad-focus]'))sound.ui('hover')
@@ -261,7 +329,11 @@ window.addEventListener('resize',()=>{
   hud.resize();gfx?.resize()
   if(gfx&&sim&&(state==='paused'||state==='summary'))gfx.draw()
 })
-canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();failed(new Error('WebGL context lost'))})
+canvas.addEventListener('webglcontextlost',e=>{
+  e.preventDefault()
+  loadingError=new Error('WebGL context lost')
+  if(!['network','menu'].includes(state))failed(loadingError)
+})
 document.addEventListener('pointerdown',e=>{
   if(e.button===0&&e.target.closest('button')&&!e.target.closest('#touch')){
     sound.enable()
@@ -275,9 +347,14 @@ $('startup').remove()
 const invite=normalizeCode(new URLSearchParams(location.search).get('join'))
 if(VALID_CODE.test(invite))lobby.open(invite)
 requestAnimationFrame(frame)
-const prepare=()=>{sound.preload();import('./world/graphics.js').catch(()=>{})}
-if('requestIdleCallback' in window)window.requestIdleCallback(prepare,{timeout:1400})
-else setTimeout(prepare,650)
+// The first input can take over the same preparation at any point.
+const prepare=()=>{
+  sound.preload()
+  if(navigator.connection?.saveData||document.hidden||state==='error')return
+  prepareArena().catch(()=>{})
+}
+// Start downloads early but keep the first two paints free for interaction.
+requestAnimationFrame(()=>requestAnimationFrame(prepare))
 if(import.meta.env.DEV && new URLSearchParams(location.search).has('review')){
   window.review={
     get sim(){return sim},get state(){return state},get gfx(){return gfx},

@@ -7,6 +7,7 @@ import {seatsFor,TIME_LIMIT,TICK,COUNTDOWN} from '../src/game/rules.js'
 import {createLayout} from '../src/outpost/layout.js'
 import {RemoteMatch} from '../src/net/remote.js'
 import {eye} from '../src/game/player.js'
+import {stormStrength,whiteoutScores,DURATION} from '../src/game/signal.js'
 
 const map=createLayout()
 function create(size) {
@@ -59,6 +60,46 @@ for(const size of [1,2])test(size+'v'+size+' fills both sides, accepts late play
  assert.ok(sim.players[0].bot)
  assert.equal(room.phase,'active')
  assert.notEqual(room.host,host)
+})
+test('Whiteout thresholds follow the selected score limit',()=>{
+ for(const [goal,first,second] of [[10,3,7],[20,6,13],[30,9,20],[40,12,26],[50,12,26]]){
+   assert.deepEqual(whiteoutScores(goal),[first,second])
+ }
+})
+for(const [size,first,second] of [[1,3,7],[2,6,13],[4,12,26]])test(size+'v'+size+' sends both Whiteouts to every seat',()=>{
+ const {room,hub,add,play}=create(size)
+ while(room.clients.length<size*2)add()
+ const sim=play()
+ const clients=room.clients.map(c=>new RemoteMatch(map,c.last('room'),{}))
+ function advance(ticks){
+   for(let i=0;i<ticks;i++)hub.advance(TICK)
+   clients.forEach((client,i)=>client.apply(room.clients[i].last('frame')))
+ }
+ advance(COUNTDOWN/TICK)
+ sim.score[1]=first-1
+ advance(3)
+ for(const client of clients)assert.equal(client.signal.wave,0)
+ sim.eliminate(sim.players[size],sim.players[0],false)
+ advance(3)
+ for(const client of clients){
+   assert.equal(client.signal.wave,1)
+   assert.ok(client.events.some(e=>e.type==='whiteout'))
+ }
+ advance(180)
+ for(const client of clients)assert.equal(stormStrength(client),1)
+ advance(DURATION/TICK-180)
+ for(const client of clients)assert.equal(stormStrength(client),0)
+ sim.score[0]=second-1
+ advance(3)
+ assert.equal(sim.signal.wave,1)
+ sim.eliminate(sim.players[0],sim.players[size],false)
+ advance(3)
+ advance(180)
+ for(const client of clients){
+   assert.equal(client.signal.wave,2)
+   assert.equal(stormStrength(client),1)
+   assert.equal(client.events.filter(e=>e.type==='whiteout').length,2)
+ }
 })
 test('2v2 can start with teammates on one side and a guest leaving during loading',()=>{
  const {host,room,add}=create(2)
@@ -156,15 +197,19 @@ test('neutral physics, team damage, timer and packed state',()=>{
  sim.tick()
  assert.equal(sim.status,'draw')
 })
-test('bot-only 4v4 ends and team totals equal opposing deaths',()=>{
+test('bot-only 4v4 ends and team totals include opposing deaths and relay points',()=>{
  const sim=new Simulation(map,{seed:6,goal:10})
  sim.player.bot=true
+ const bonus=[0,0]
  for(let n=0;n<30000&&sim.status==='playing';n++){
-  sim.tick();sim.events.length=0
+  sim.tick()
+  for(const e of sim.events)if(e.type==='signal')bonus[e.team]+=3
+  sim.events.length=0
  }
  assert.equal(Math.max(...sim.score),10)
  for(const team of [0,1]) {
-   assert.equal(sim.score[team],sim.players.filter(p=>p.team!==team).reduce((s,p)=>s+p.stats.deaths,0))
+   const deaths=sim.players.filter(p=>p.team!==team).reduce((s,p)=>s+p.stats.deaths,0)
+   assert.equal(sim.score[team],Math.min(sim.goal,deaths+bonus[team]))
  }
 })
 

@@ -17,6 +17,7 @@
     #startup svg{width:72px;height:48px;margin-bottom:16px}
     #startup strong{font:900 clamp(44px,7vw,94px)/1 Arial,sans-serif;letter-spacing:.055em}
     #startup span{letter-spacing:.55em;padding-left:.55em;margin:14px 0 32px}
+    #startup button{margin-top:22px;padding:13px 28px;background:#ff8428;color:#06141c;border:0;font:700 15px Arial;cursor:pointer}
     #startup i{width:100%;height:2px;background:#54656b;overflow:hidden}
     #startup i:after{content:"";display:block;width:46%;height:100%;background:#ff852d;animation:boot 1.3s ease-in-out infinite alternate}
     @keyframes boot{to{transform:translateX(118%)}}
@@ -45,7 +46,25 @@
   <div id="startup" role="status">
     <svg viewBox="0 0 108 72" aria-hidden="true"><use href="#logo"/></svg>
     <strong>ASTRA</strong><span>Cold Signal</span><i></i>
+    <button type="button" hidden>Reload game</button>
   </div>
+  <script>
+    // A missing entry script cannot show the in-game retry screen.
+    (function(){
+      const start=document.getElementById('startup')
+      const retry=start.querySelector('button')
+      retry.onclick=()=>location.reload()
+      const offer=()=>{
+        if(!start.isConnected)return
+        start.querySelector('span').textContent='Taking longer than expected'
+        retry.hidden=false
+      }
+      setTimeout(offer,15000)
+      window.addEventListener('error',event=>{
+        if(event.target?.tagName==='SCRIPT'||event.target?.rel==='stylesheet')offer()
+      },true)
+    })()
+  </script>
   <main id="game">
     <canvas id="viewport" aria-label="Three-dimensional match view" tabindex="-1"></canvas>
     <canvas id="hud" aria-hidden="true"></canvas>
@@ -106,14 +125,16 @@
         <aside id="rack">
           <h3>Primary weapon <button id="manage" aria-label="Edit presets" title="Edit presets">Edit <svg><use href="#level"/></svg></button></h3>
           <div id="primaries"></div>
-          <h3>Other gear</h3>
+          <h3>Equipment</h3>
           <div id="fixed-gear">
-            <button class="armory backup" data-dialog="sidearm"><i></i>S-12</button>
-            <button data-dialog="pulse"><img class="sensor" alt="">Pulse</button>
+            <button class="armory backup" data-dialog="sidearm"><i></i><span><small>Sidearm</small>S-12</span></button>
+            <button data-dialog="pulse"><img class="sensor" alt=""><span><small>Ability</small>Pulse</span></button>
           </div>
         </aside>
         <aside id="spec">
+          <div id="arm-status"></div>
           <h2 id="weapon-name"></h2><p id="comparison"></p>
+          <div id="schematic" aria-hidden="true"><i></i></div>
           <div id="attributes"></div>
           <button id="equip" class="primary"><kbd data-pad="Menu">Enter</kbd><span>Equip</span></button>
           <div class="spec-tools"><button id="inspect-side">Inspect</button><button id="save-kit">Save preset</button></div>
@@ -168,21 +189,43 @@
       <span id="storage-warning" role="status" hidden>Storage unavailable · Changes last this session</span>
     </section>
     <div class="backdrop" id="cover" hidden></div>
-    <section id="pause" class="panel" hidden>
-      <div class="eyebrow">Cold Signal</div><h2 id="pause-title">Paused</h2>
-      <p class="brief" id="task"></p>
-      <button id="resume" class="primary"><svg><use href="#play"/></svg>Resume <kbd>Enter</kbd></button>
-      <div class="stack">
-        <button data-dialog="settings">Settings</button><button data-dialog="controls">Controls</button>
-        <button id="restart">Restart</button><button id="leave">Main menu</button>
+    <section id="pause" hidden aria-labelledby="pause-title">
+      <header class="pause-brand"><svg viewBox="0 0 108 72"><use href="#logo"/></svg> Astra <span>Cold Signal</span></header>
+      <div class="pause-actions">
+        <div id="task"></div>
+        <h2 id="pause-title">Paused</h2>
+        <button id="resume" class="primary"><svg><use href="#play"/></svg>Resume <kbd>Enter</kbd></button>
+        <button data-dialog="settings"><svg><use href="#gear"/></svg>Settings<svg><use href="#next"/></svg></button>
+        <button data-dialog="controls"><svg><use href="#keys"/></svg>Controls<svg><use href="#next"/></svg></button>
+        <button id="restart"><svg viewBox="0 0 24 24"><path d="M4 10a8.5 8.5 0 1 1 1 7M4 4v6h6"/></svg>Restart match</button>
+        <button id="leave"><svg><use href="#exit"/></svg><span>Main menu</span></button>
       </div>
+      <aside class="pause-report" aria-label="Match overview">
+        <div id="pause-ridge">
+          <small><svg><use href="#pin"/></svg>4,860 m &nbsp; / &nbsp; −21°C</small>
+          <h3>Kestrel Ridge</h3>
+          <span id="pause-mode"></span>
+        </div>
+        <div class="pause-score">
+          <div><span id="pause-ally"></span><b id="pause-a"></b></div>
+          <div><b id="pause-time"></b><small id="pause-goal"></small></div>
+          <div><b id="pause-b"></b><span id="pause-enemy"></span></div>
+        </div>
+        <div class="pause-stats">
+          <div>Score<b id="pause-score"></b></div><div>Kills<b id="pause-kills"></b></div>
+          <div>Deaths<b id="pause-deaths"></b></div><div>Assists<b id="pause-assists"></b></div>
+        </div>
+        <div class="pause-arm"><div><small>Primary weapon</small><b id="pause-primary"></b></div><i id="pause-weapon"></i></div>
+      </aside>
     </section>
     <section id="summary" class="panel" hidden>
+      <div class="end-actions">
       <div class="eyebrow" id="debrief"></div>
       <h2 id="result"></h2><div id="rank"></div>
-      <div id="breakdown"></div>
       <button id="retry" class="primary"><svg><use href="#play"/></svg><span>Play again</span><kbd>Enter</kbd></button>
       <div class="stack"><button data-dialog="operator">Loadouts</button><button id="return">Main menu</button></div>
+      </div>
+      <div class="end-report"><div id="end-ridge"><small>Match report</small>Kestrel Ridge</div><div id="breakdown"></div></div>
     </section>
     <button id="skip-entry" hidden>Skip intro</button>
     <section id="loading" aria-label="Deployment" hidden>

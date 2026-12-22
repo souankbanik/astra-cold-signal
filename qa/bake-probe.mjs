@@ -21,14 +21,27 @@ export function packProbe(raw,sizes){
   if(k!==packed.length)throw Error('Unexpected probe dimensions')
   const encoded=gzipSync(packed,{level:9,mtime:0})
   console.log('Reflection',sizes,encoded.length,'bytes')
-  writeFileSync('public/terrain/ridge.bin',encoded)
+  writeFileSync('public/terrain/'+(process.argv.includes('--hangar')?'hangar':'ridge')+'.bin',encoded)
 }
-if(process.argv.includes('--bake')){
-  await check('/?review&bake',async page=>{
+if(process.argv.includes('--bake')||process.argv.includes('--hangar')){
+  const hangar=process.argv.includes('--hangar')
+  await check(hangar?'/qa/viewmodel/catalog.html':'/?review&bake',async page=>{
+    if(hangar){
+      await page.waitForFunction(()=>window.atlas)
+      await page.evaluate(async()=>{
+        const T=await import('/node_modules/three/build/three.module.js')
+        const {environment}=await import('/src/staging/stage.js')
+        const renderer=new T.WebGLRenderer()
+        const pmrem=new T.PMREMGenerator(renderer)
+        const reflections=pmrem.fromEquirectangular(environment())
+        window.review={freeze(){},gfx:{renderer,reflections}}
+      })
+    }else{
     await page.waitForFunction(()=>window.review)
     await page.evaluate(()=>{review.setSeed(3);review.settings.quality=0})
     await page.click('#deploy')
     await page.waitForFunction(()=>review.state==='playing',null,{timeout:60000})
+    }
     const result=await page.evaluate(()=>{
       review.freeze()
       const {renderer:r,reflections:a}=review.gfx

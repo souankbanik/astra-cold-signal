@@ -304,7 +304,7 @@ export class Input {
     const [h,v]=stick(pad.axes[2]||0,pad.axes[3]||0)
     if(this.cb.active()) {
       if(flags[8]||this.padPrevious[8])this.scoreboard=!!flags[8]
-      this.pad={x,forward:-z,lookX:h,lookY:v,run:flags[10]||z<-.95,aim:flags[6]&&!this.settings.aimToggle,fire:flags[7],crouch:flags[1]}
+      this.pad={x,forward:-z,lookX:h,lookY:v,run:flags[10]||Math.hypot(x,z)>.95,aim:flags[6]&&!this.settings.aimToggle,fire:flags[7],crouch:flags[1]}
       if(tap(9))this.cb.pause()
       else if(this.respawn){
         if(tap(4)||tap(5))this.cyclePreset(tap(4)?-1:1)
@@ -457,9 +457,8 @@ export class Input {
     }
     for(const key of ['pointerup','pointercancel','lostpointercapture'])this.touch.addEventListener(key,up)
   }
-  read(p,dt) {
+  applyLook(p,dt) {
     const keys=this.keys,pad=this.pad
-    const touch=this.touchMode?Array.from(this.touchMap.values()).map(t=>t.type):[]
     const key=(code)=>+keys.has(code)
     const hor=key('ArrowRight')-key('ArrowLeft'),ver=key('ArrowDown')-key('ArrowUp')
     const sensitivity=this.settings.sensitivity
@@ -468,12 +467,17 @@ export class Input {
     const y=(this.dy*.00205+dt*(ver*1.43+curve(pad.lookY)*2.45))*sensitivity
     this.dx=this.dy=0
     look(p,x,y*(this.settings.invert?-1:1))
+  }
+  read(p,dt) {
+    this.applyLook(p,dt)
+    const keys=this.keys,pad=this.pad
+    const touch=this.touchMode?Array.from(this.touchMap.values()).map(t=>t.type):[]
     const input={
       ...this.edge,
-      x:clamp(key('KeyD')-key('KeyA')+pad.x+this.touchPos.x,-1,1),
-      forward:clamp(key('KeyW')-key('KeyS')+pad.forward-this.touchPos.y,-1,1),
+      x:clamp(keys.has('KeyD')-keys.has('KeyA')+pad.x+this.touchPos.x,-1,1),
+      forward:clamp(keys.has('KeyW')-keys.has('KeyS')+pad.forward-this.touchPos.y,-1,1),
       crouch:keys.has('KeyC')||keys.has('ControlLeft')||keys.has('ControlRight')||pad.crouch||touch.includes('crouch'),
-      run:keys.has('ShiftLeft')||keys.has('ShiftRight')||pad.run||this.touchPos.y<-.89,
+      run:keys.has('ShiftLeft')||keys.has('ShiftRight')||pad.run||Math.hypot(this.touchPos.x,this.touchPos.y)>.89,
       fire:this.left||keys.has('KeyG')||pad.fire||touch.includes('fire'),
       aim:this.right||this.aimToggle||pad.aim||(!this.settings.aimToggle&&touch.includes('ads'))
     }
