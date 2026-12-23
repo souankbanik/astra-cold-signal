@@ -42,6 +42,7 @@ function dataUri(name){
  return 'data:'+type+';base64,'+b64
 }
 const style=String(css).replaceAll('/art/kestrel-hold.webp',()=>dataUri('/art/kestrel-hold.webp'))
+html=html.replace('src="/art/cold-signal.webp"',()=>'src="'+dataUri('/art/cold-signal.webp')+'"')
 if(/url\(["']?\/assets\//.test(style))throw Error('Unresolved CSS URL')
 html=html.replace('</head>',()=>'<link rel="icon" href="'+dataUri('/art/mark.svg')+'"><style>'+style+'</style></head>')
 const boot=`

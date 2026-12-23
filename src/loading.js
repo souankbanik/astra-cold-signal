@@ -3,7 +3,7 @@
 const paused=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 let received=0
 
-async function download(url,idle,attempt){
+async function download(url,idle,attempt,onProgress){
   const controller=new AbortController()
   let timer
   const heartbeat=()=>{
@@ -20,11 +20,15 @@ async function download(url,idle,attempt){
     }
     if(!response.body)return await response.blob()
     const reader=response.body.getReader(),chunks=[]
+    const length=Number(response.headers.get('Content-Length'))
+    let bytes=0
     for(;;){
       const {value,done}=await reader.read()
       if(done)break
       heartbeat()
       received+=value.byteLength
+      bytes+=value.byteLength
+      if(onProgress&&length>0)onProgress(Math.min(1,bytes/length))
       chunks.push(value)
     }
     if(!chunks.length)throw Error('Empty asset')
@@ -32,9 +36,24 @@ async function download(url,idle,attempt){
   }finally{clearTimeout(timer)}
 }
 
-export async function loadFile(url,idle=9000){
+// Hold the compressed responses only until their real consumers arrive.
+// This lets small GPUs download the map while the operator is visible
+// without keeping two fully uploaded WebGL scenes alive in the menu.
+const ahead=new Map()
+export function prefetchFile(url){
+  if(ahead.has(url)||url.startsWith('blob:'))return
+  const job=loadFile(url)
+  ahead.set(url,job)
+  job.catch(()=>{if(ahead.get(url)===job)ahead.delete(url)})
+}
+export async function loadFile(url,idle=9000,onProgress){
+  if(ahead.has(url)){
+    const job=ahead.get(url)
+    ahead.delete(url)
+    return job
+  }
   for(let attempt=0;attempt<2;attempt++){
-    try{return await download(url,idle,attempt)}
+    try{return await download(url,idle,attempt,onProgress)}
     catch(error){
       if(attempt||error.permanent){
         const label=url.startsWith('blob:')?'offline asset':url.split('/').pop().split('?')[0]

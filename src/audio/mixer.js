@@ -1,12 +1,15 @@
 import {clamp, damp, range} from '../game/math.js'
 import {comms} from '../game/rules.js'
-import {weapons,gun} from '../game/weapons.js'
+import {gun} from '../game/weapons.js'
 import {stormStrength} from '../game/signal.js'
 import {VoicePool,battleGain,cutoff,earRange,panFor} from './voices.js'
 import {asset} from '../assets.js'
 
-const layers=['carbine','vector','lance','hammer']
-const files='carbine vector lance hammer tag crit resolve eject seat rack unholster swing strike tread0 tread1 tread2 sonar siren uplink arc0 arc1 arc2 cast whiz clang chip confirm fracture hurt heart snow0 snow1 snow2 snow3 land slide suit lock release seal charging pulse ui secure wind blizzard lift'.split(' ')
+// The same four close recordings serve the player and the spatial mix.
+// One source per shot keeps the action and report locked together at 900 rpm.
+const reports=['carbine','vector','lance','hammer']
+const volume=[.91,.71,1.46,.84]
+const files='tag crit resolve eject seat rack unholster swing strike tread0 tread1 tread2 sonar siren uplink whiz clang chip confirm fracture hurt heart snow0 snow1 snow2 snow3 land slide suit lock release seal charging pulse ui secure wind blizzard lift'.split(' ')
 // Reuse short sampled cues across menus. Never route them through the muffled match bus.
 const menuCues={
   hover:['kitTick',.06], adjust:['kitTick',.09],
@@ -33,13 +36,14 @@ export class Mixer {
     this.settings=settings
     this.raw=new Map();this.bank=new Map()
     this.current='menu'
-    this.n=0;this.lastFoot=0
+    this.lastRemoteFoot=0;this.lastFoot=0
+    this.lastReport=reports.map(()=>-1)
     this.focusUntil=-1
     this.voiceUntil=-1
   }
   preload(){
     if(this.requested)return this.requested
-    const queue=[...new Set([...Object.values(menuCues).map(c=>c[0]),'ui','ice','contact','wind','arc0','lift','radio-ready',...files,
+    const queue=[...new Set([...Object.values(menuCues).map(c=>c[0]),...reports,'ui','ice','contact','wind','lift','radio-ready',...files,
       ...Object.keys(comms).map(k=>'radio-'+k),...scores])]
     const run=async()=>{
       while(queue.length){
@@ -104,7 +108,7 @@ export class Mixer {
     this.field=lane(c,.8,this.low)
     this.air=lane(c,0,this.low)
     this.gust=lane(c,0,this.low)
-    this.pools=new Map([[this.master,4],[this.music,2],[this.dialog,1],[this.sfx,24],[this.field,12]]
+    this.pools=new Map([[this.master,4],[this.music,2],[this.dialog,1],[this.sfx,16],[this.field,12]]
       .map(([bus,count])=>[bus,new VoicePool(c,bus,count)]))
     this.guns=new VoicePool(c,this.field,3,true)
     this.duck=1
@@ -161,6 +165,7 @@ export class Mixer {
     const play=next==='playing',menu=next==='menu',pause=next==='paused'
     if(!play){
       this.guns.clear()
+      this.lastReport.fill(-1)
       this.pools.get(this.field).clear()
       this.low.frequency.setTargetAtTime(19000,t,.08)
       this.tone=19000;this.focusUntil=-1
@@ -198,12 +203,13 @@ export class Mixer {
     return this.play(name,gain,1+(Math.random()-.5)*random,panFor(e.point,p,d)*.9,this.field)
   }
   remoteShot(e,p){
-    const sample=this.bank.get('cast')
+    const id=e.weapon??0
+    const sample=this.bank.get(reports[id])
     if(!sample||this.settings.muted||!e.origin)return
     const d=earRange(e.origin,p)
-    const gain=(e.friendly?.22:.42)*battleGain(d)
+    const gain=(e.friendly?.27:.5)*Math.min(1,volume[id])*battleGain(d)
     if(gain<.009)return
-    const speed=(weapons[e.weapon]?.pitch??1)*(.94+.12*Math.random())
+    const speed=.96+.06*Math.random()
     this.guns.trigger(sample,gain,speed,panFor(e.origin,p,d),0,gain,e.actor,cutoff(d))
   }
   focus(seconds){
@@ -246,10 +252,10 @@ export class Mixer {
         break
       }
       case 'fire':{
-        const speed=v(),id=e.weapon??p.weapon
-        this.play(layers[id],id===2?.77:id===1?.49:.63,speed,.04)
-        this.play('arc'+this.n++%3,id===0?.49:id===2?.39:.27,speed*weapons[id].pitch,-.05)
-        this.focus(.18)
+        const id=e.weapon??p.weapon
+        this.lastReport[id]=this.ctx.currentTime
+        this.play(reports[id],volume[id],(id===2?.94:.978)+.044*Math.random())
+        this.focus(id===2?.33:.18)
         break
       }
       case 'remoteFire':this.remoteShot(e,p);break
@@ -263,18 +269,26 @@ export class Mixer {
         }else this.local(e.kind==='metal'?'clang':'chip',e,p,e.hostile?.24:.57)
         break
       }
-      case 'hit':
-        this.play(e.melee?'strike':e.critical?'crit':'tag',e.melee?.8:.65,1,0,this.sfx,.012)
+      case 'hit':{
+        // Only the shooter's authoritative hit can confirm an elimination.
+        // The shared kill feed, a predicted shot and a missed round cannot.
         if(e.kill){
-          this.play('resolve',.57,e.critical?1.125:1,0,this.sfx,.053)
+          // Allow the initial crack through. If the server took longer than
+          // this to confirm the kill, play the cue as soon as it arrives.
+          const gap=e.weapon===2?.092:.043
+          const age=this.ctx.currentTime-(this.lastReport[e.weapon]??-1)
+          const delay=e.melee?gap:Math.max(0,gap-age)
+          if(e.melee)this.play('strike',.68)
+          this.play('resolve',e.weapon===2?.97:.78,e.critical?1.22:1,0,this.sfx,delay)
           this.focus(.49)
-        }
+        }else this.play(e.melee?'strike':e.critical?'crit':'tag',e.melee?.8:.65,1,0,this.sfx,.012)
         break
+      }
       case 'swap':this.play('unholster',.56,gun(p).pitch);break
       case 'swing':this.play('swing',.72,v());break
       case 'damage':this.play('hurt',.82,v());break
       case 'whiz':this.local('whiz',e,p,.33,.45);break
-      case 'motion': this.local('snow'+((this.n+2)%4),e,p,.28,.15);break
+      case 'motion': this.local('snow'+(this.lastRemoteFoot++%4),e,p,.28,.15);break
       case 'footstep':
         this.lastFoot=(this.lastFoot+1)%12
         this.play('tread'+this.lastFoot%3,.36*e.power,v(),this.lastFoot%2?.16:-.16)

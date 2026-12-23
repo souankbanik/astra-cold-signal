@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {asset} from '../assets.js'
-import {pending} from '../loading.js'
+import {pending,prefetchFile} from '../loading.js'
 import {prepareOutpost} from '../outpost/index.js'
 import {createSentinel} from '../opposition/index.js'
 import {createViewmodel} from '../viewmodel/index.js'
@@ -13,9 +13,10 @@ import {SignalField,thermalLayer} from './signal.js'
 import {gun} from '../game/weapons.js'
 import {Effects} from './effects.js'
 import {Grade} from './post.js'
-import {initialLevel,pixelBudget,adjustQuality} from './quality.js'
+import {initialLevel,pixelBudget,adjustQuality,rendererId,integratedGraphics} from './quality.js'
 import {clamp,damp,mix} from '../game/math.js'
 import {playerHeight} from '../game/player.js'
+import {vaultPose} from '../game/traversal.js'
 import {sight} from '../game/collision.js'
 
 const sunRay=new T.Vector3(), shadowRay=new T.Vector3()
@@ -23,9 +24,20 @@ function sunlit(world,origin) {
   shadowRay.copy(origin).addScaledVector(sunDirection,58)
   return sight(world,origin,shadowRay)
 }
-export function rendererId(renderer) {
-  const gl=renderer.getContext(),info=gl.getExtension('WEBGL_debug_renderer_info')
-  return info?gl.getParameter(info.UNMASKED_RENDERER_WEBGL):''
+export {rendererId}
+
+export function prefetchArena(){
+  if(globalThis.ASTRA_ASSETS)return
+  const data=import.meta.env.PROD?'.webp':'.png'
+  const groups={
+    terrain:['slab.webp','snow.webp','slab-nrh'+data,'snow-nrh'+data,'weather'+data,'north.webp','south.webp','ridge.bin'],
+    outpost:['concrete_wall_009_diff_1k.jpg','concrete_wall_009_nor_gl_1k.jpg','concrete_wall_009_arm_1k.jpg',
+      'snow_02_diff_1k.jpg','snow_02_nor_gl_1k.jpg','patina.webp'],
+    opposition:['korva-base.webp','korva-detail.webp','korva-surface.webp','korva-lod.bin','korva-occlusion.bin'],
+  }
+  for(const [folder,names] of Object.entries(groups)){
+    for(const file of names)prefetchFile(asset('/'+folder+'/'+file))
+  }
 }
 
 // Yield between CPU-heavy batches without imposing a frame of delay on
@@ -72,8 +84,7 @@ export class Graphics {
     renderer.toneMappingExposure=1.02
     renderer.info.autoReset=false
     this.gpu=rendererId(renderer)
-    this.slow=/(?:U?HD) Graphics|swiftshader|llvmpipe|Mali|Adreno|PowerVR/i.test(this.gpu)
-      ||matchMedia('(pointer: coarse)').matches
+    this.slow=integratedGraphics(this.gpu)
     this.scene=new T.Scene()
     this.camera=new T.PerspectiveCamera(66,16/9,.044,350)
     this.camera.rotation.order='YXZ'
@@ -121,19 +132,26 @@ export class Graphics {
     const terrain=await assets
     this.terrain=terrain
     // Limit oblique texture taps on the automatic integrated-GPU path.
-    // The weapon and the HUD retain their full material detail.
+    // Retain the authored textures. Only the sampling cost changes.
     this.worldTextures=new Set(Object.values(terrain))
     for(const {material} of this.outpostChunks){
       for(const tex of [material.map,material.normalMap,material.roughnessMap]){
         if(tex?.anisotropy>2)this.worldTextures.add(tex)
       }
     }
-    this.configureFiltering()
     await yieldTask()
     const sky=createSky(scene,terrain)
     makeGround(scene,terrain)
     progress(.46)
     const [cached]=await Promise.all([probe,world.ready,vm.ready,this.airlift.ready,this.pools[0][0].ready])
+    vm.scene.traverse(o=>{
+      const m=o.material
+      if(!m)return
+      for(const tex of [m.normalMap,m.userData?.surface]){
+        if(tex?.anisotropy>2)this.worldTextures.add(tex)
+      }
+    })
+    this.configureFiltering()
     progress(.6)
     await yieldTask()
     this.reflections=cached??bakeReflections(renderer,scene,new T.Vector3(.2,2.25,15.8),level)
@@ -317,7 +335,10 @@ export class Graphics {
     const hip=1-p.ads
     const walk=p.move*hip*(1-p.slide)*motion
     const damage=Math.exp(-p.hurt*4.1)*(.42+.58*p.impactPower)
-    const rush=p.sprint*p.move
+    // Footstep weight drops in midair. Let the carry and FOV instead
+    // follow the continuous sprint pose, including the landing frame.
+    const rush=p.sprint*(1-.24*Math.abs(p.jump))
+    const vault=p.vault?vaultPose(p):0
     const lateral=clamp((Math.cos(p.yaw)*p.vx-Math.sin(p.yaw)*p.vz)/5,-1,1)
     const roll=Math.cos(p.bob)*walk*.004
     const lean=lateral*.014*motion*hip
@@ -327,9 +348,9 @@ export class Graphics {
     // Flinch around the sight line so an impact cannot drag a shot off target.
     const trauma=motion*damage*damage*(.012+.016*hip)*Math.sin(p.hurt*39+1.15)
     camera.rotation.set(p.pitch+p.kick+fall*.23,p.yaw+p.kickYaw,
-      roll-lean+p.slide*.035*motion*hip-fall*.62+trauma*Math.cos(p.impactDir+p.yaw),'YXZ')
+      roll-lean+(p.slide*(.024+.025*lateral)+.016*vault)*motion*hip-fall*.62+trauma*Math.cos(p.impactDir+p.yaw),'YXZ')
     const fov=2*Math.atan(Math.tan(T.MathUtils.degToRad(settings.fov*.5))*(16/9)/Math.min(16/9,Math.max(1.1,camera.aspect)))
-    const pace=Math.max(6.8*rush,7.5*p.slide*p.move)
+    const pace=Math.max((5.5+3.65*p.rush)*rush,7.5*p.slide*p.move)
     camera.fov=T.MathUtils.radToDeg(fov)*(1-p.ads*gun(p).zoom)+pace*motion*hip
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld()
@@ -339,6 +360,7 @@ export class Graphics {
     fx.sun.set(sunRay.x*.5+.5,sunRay.y*.5+.5)
     fx.glare=damp(fx.glare,sunRay.z<1&&Math.abs(sunRay.x)<1.24&&Math.abs(sunRay.y)<1.35?(1-this.shade)*(1-storm):0,12,dt)
     fx.time=t; fx.damage=damage; fx.stress=clamp(1-p.health/45)
+    fx.scope=p.weapon===2?T.MathUtils.smoothstep(p.ads,.56,1)*(1-fall):0
     fx.pulse=Math.exp(-Math.max(0,t-sim.pulseTime)*6)+.54*clamp(p.stun*2.8)
     fx.grain=settings.grain?1:0
     const view=this.weaponState
@@ -346,8 +368,8 @@ export class Graphics {
     view.lateral=lateral;view.landing=p.landing
     view.equip=Math.max(0,p.equip-fall*1.35)
     view.swayX=p.swayX*motion;view.swayY=p.swayY*motion
-    view.ads=p.ads;view.sprint=p.sprint;view.crouch=p.crouch;view.reload=p.reload
-    view.shot=p.shot;view.bob=p.bob;view.jump=p.jump;view.ammo=p.ammo
+    view.ads=p.ads;view.sprint=rush;view.rush=p.rush;view.vault=vault;view.crouch=p.crouch;view.reload=p.reload
+    view.shot=sim.localShotAge??p.shot;view.bob=p.bob;view.jump=p.jump;view.ammo=p.ammo
     view.yaw=p.yaw;view.pitch=p.pitch;view.slide=p.slide
     view.weapon=p.weapon;view.draw=p.draw;view.strike=p.strike
     vm.update(dt,view)
@@ -407,7 +429,7 @@ export class Graphics {
     }
     for(const event of sim.events){
       this.effects.event(event,vm,camera,sim)
-      this.reactive.event(event.type==='remoteFire'?{...event,type:'fire'}:event)
+      if(!event.predicted)this.reactive.event(event.type==='remoteFire'?{...event,type:'fire'}:event)
     }
     this.reactive.update(dt,sim)
     this.effects.update(sim,dt,this.grade.height,this.level)

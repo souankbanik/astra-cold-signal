@@ -360,7 +360,8 @@ Run from the source root. Use the top-level lockfile. The optional narration too
 | `npm run dev` | Starts the local dev site. Keep running in a separate terminal for the browser tests. |
 | `npm run check:browser` | Solo UI, fast-forwarded round and two browser contexts in a 4v4 room. |
 | `node qa/tdm/browser.mjs 2` | Four browser contexts, full roster, swap and bot replacement. Heavy on an 8 GB machine. The test staggers loads and disables audio in this case. |
-| `node qa/tdm/audio.mjs` | Render a reproducible stereo mix in the browser. Set ASTRA_PCM to a path to write raw signed 16-bit interleaved stereo at 44.1 kHz. Requires the dev server. |
+| `node qa/tdm/audio.mjs` | Render a reproducible stereo mix in the browser. Add `--sniper` for a miss, body kill and headshot, or `--max` to check full game volume. Set ASTRA_PCM to a path to write raw signed 16-bit interleaved stereo at 44.1 kHz. Requires the dev server. |
+| `node qa/tdm/combat-take.mjs --sniper` | Capture the same three shots against stationary targets with live game rendering and audio. Requires the dev server and FFmpeg. |
 | `node qa/tdm/touch.mjs` | Test the HUD and controls in phone portrait and landscape emulation, including a respawn kit change. Requires the dev server. |
 | `node qa/tdm/whiteout.mjs 60 101` | Play 60 seeded AI matches across three difficulties to check relay timing, captures, reloads, spacing and score balance. |
 | `node qa/tdm/lock.mjs` | Pointer capture after loading, Escape, a rejected resume and Solo. Uses localhost by default. |
@@ -390,7 +391,8 @@ The files in `public/` are already built. Do not regenerate them for deployment.
 | First-person art | `qa/viewmodel/build.mjs` drives the procedural mesh build. Its full visibility bake calls Python, NumPy and embreex. See `qa/viewmodel/bake.py`. `surfaces.py` and `exposure.py` use NumPy, OpenCV and Pillow. |
 | Weapon kit art | `node qa/viewmodel/arsenal.mjs` and `node qa/viewmodel/catalog.mjs`. The latter needs the dev server. |
 | Environment probe | Run `node qa/bake-probe.mjs` with the dev server running after a major map or lighting change. |
-| Combat foley | `python tools/cold-foley.py` synthesizes the original one-shots and then runs the ElevenLabs mix from `tools/field-mix.py`. The six source MP3s are in `tools/field-recordings`. Use NumPy, SciPy and FFmpeg with libvorbis. |
+| Combat foley | `python tools/cold-foley.py` bakes the original effects, then runs `tools/field-mix.py` and `tools/gunshots.py` for the ElevenLabs recordings. Use NumPy, SciPy and FFmpeg with libvorbis. |
+| Gunfire and eliminations | Run `python tools/gunshots.py` to rebuild only these five effects from the MP3 and Opus recordings in `tools/field-recordings`. The sources and levels are listed in `gunshots.json`. The Kestrel shot and outdoor echo share a single mono file in the game. |
 | Effects and score | `python tools/sound.py` and [tools/score/README.md](tools/score/README.md). The score uses NumPy, SciPy and SoundFile with Ogg Vorbis support. |
 | Radio calls | Edit comms in rules.js. In `tools/narration/`, run its own `npm ci`, then `node make.mjs bf_emma` and `python radio.py`. The first run downloads model files. The voice tool is optional. |
 | Assets and credits | [art/prompts.md](art/prompts.md), [public/NOTICES.txt](public/NOTICES.txt) and [outpost credits](public/outpost/CREDITS.md). Keep source and license information with transferred work. |

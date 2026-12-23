@@ -129,3 +129,4 @@ save('uplink', signal_lock, 1)
 # Restore the selected ElevenLabs takes after baking the original set.
 import runpy
 runpy.run_path(str(Path(__file__).with_name("field-mix.py")))
+runpy.run_path(str(Path(__file__).with_name("gunshots.py")))

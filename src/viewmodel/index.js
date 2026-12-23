@@ -14,6 +14,8 @@ const models=[['body','cassette','leafL','leafR'],['vex','vexCell'],['rail','rai
 const muzzleZ=[-48,-40.8,-79.0,-20.1]
 const aimZ=[-32.7,-29.85,-31.9,-33.2]
 const recoilScale=[1.16,.83,1.84,1.6]
+const recoilSpeed=[42,59,35,49]
+const muzzleRise=[.042,.03,.037,.071]
 
 // Dedicated centimetre-space pass. Draw after the world, with its depth cleared.
 export function createViewmodel() {
@@ -90,7 +92,7 @@ export function createViewmodel() {
     } = state
     const id=state.weapon??0,pistol=id===SIDEARM
     // Settle the housing gently. Magnification and shot accuracy use simulation time.
-    const ads=id===2?aim*(1+.65*aim*(1-aim)):aim
+    const ads=id===2?aim*(1+.94*aim*(1-aim)):aim
     if(equipped!==id){
       for(let i=0;i<models.length;i++)for(const key of models[i])parts[key].visible=i===id
       muzzle.position.set(0,pistol?-1.74:-2.85,muzzleZ[id])
@@ -105,6 +107,13 @@ export function createViewmodel() {
     const vent = smooth(reload, .21, .36) * (1 - smooth(reload, .666, .817))
     const low = 1 - show
     const run = sprint * (1 - raised) * hip
+    // Keep both hands anchored to the receiver through the high carry.
+    // ADS and the first firing frame always win over the running pose.
+    const freedom=hip*(1-raised)*(1-draw)*(1-strike)*show
+    const vault=(state.vault||0)*freedom
+    const rush=(state.rush||0)*run*(1-.4*vault)*(1-draw)*(1-strike)
+    // Move the muzzle around the sight line during the high-to-low arc.
+    const arc=rush*(1-rush)
     const rest = hip * (1 - raised) * (id===2?.72:1)
     const stride = move * (1-slide) * motion
     const walkX = sin(bob) * stride
@@ -113,8 +122,16 @@ export function createViewmodel() {
     const dip = (jump*.84+landing*1.69)*motion
     // Critically damped return evaluated from shot age, including short
     // automatic intervals. No accumulated offsets on a long burst.
-    const u = max(0,shot) * (id===1?55:42)
-    const recoil = (1+u)*exp(-u)*recoilScale[id]*(.38+.62*motion)
+    const u = max(0,shot)*recoilSpeed[id]
+    const spring=u<12?exp(-u):0
+    const recoil = (1+u)*spring*recoilScale[id]*(.38+.62*motion)
+    // The stock moves first. The barrel rises a beat later, then drops
+    // gently back onto the line of aim. Motion is derived from shot age.
+    const liftKick=(.64+u-.18*u*u)*spring*recoilScale[id]*motion
+    // Let the stock settle into the shoulder, then lift it back into
+    // battery. Keep the eye over the glass through the whole cycle.
+    const cycle=id===2?smooth(shot,.06,.21)*(1-smooth(shot,.25,.53))*motion*(1-raised)*(1-draw):0
+    const cant=cycle*(.092*hip+.036)
     const pulse = shot < .12 ? exp(-max(0, shot) * 60) : 0
     const phase = (ammo % 7) * 2.374
     const fit = min(1, camera.aspect / 1.44)
@@ -127,11 +144,14 @@ export function createViewmodel() {
     const roll = hip * (.048 - .018 * swayX - .011 * walkX + .145 * slide)
       - .56 * raised - .29 * run - .453 * low - .052 * side + .012*recoil*sin(phase)
     const vertical = hip * (.158 - .015 * swayY - .018 * dip + .006 * walkY - .061 * slide)
-      + (.033 - .024 * ads) * recoil - .222 * run + .033 * raised - .74 * low
+      + (muzzleRise[id]*hip+(pistol?.025:.011)*ads)*liftKick - .222 * run + .033 * raised - .74 * low
     const horizontal = hip * ((id===1?.189:.202) * fit + .011 * swayX + .006 * walkX) + .421 * run
       + .248 * raised + .395 * low + recoil * (.007-.005*ads) * sin(phase)
-    root.position.set(x+draw*4.3-11*strike, y-19*draw+5.28*strike, z-13.2*strike+draw*3.1)
-    root.rotation.set(vertical-.48*draw+.07*strike, horizontal+.31*draw-.73*strike, roll-.55*draw+.53*strike, 'YXZ')
+    root.position.set(x+draw*4.3-11*strike+(pistol?5.2:7.2)*rush+3.1*vault-frostlineEye.height*cant,
+      y-19*draw+5.28*strike-1.15*rush-3.6*vault-cycle*(.18+.88*hip), z-13.2*strike+draw*3.1+1.95*rush+1.6*vault-.58*cycle)
+    root.rotation.set(vertical-.48*draw+.07*strike+(id===2?.72:.91)*rush-.14*vault-.032*cycle*hip,
+      horizontal+.31*draw-.73*strike-.61*rush-.35*arc+.21*vault,
+      roll-.55*draw+.53*strike+.55*rush-.38*vault-cant, 'YXZ')
     const fov = baseFov - 4 * ads
     if (camera.fov !== fov) {
       camera.fov = fov

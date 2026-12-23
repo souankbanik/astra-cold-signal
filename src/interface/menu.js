@@ -16,7 +16,7 @@ export const format=n=>Math.round(n).toLocaleString('en-US')
 export function accuracy(stats){return Math.round(stats.hits*100/Math.max(1,stats.shots))+'%'}
 const prefersLess=window.matchMedia('(prefers-reduced-motion: reduce)').matches
 const defaults = {
-  name:'Rook',primary:0,difficulty:1,quality:-1,fov:66,sensitivity:1,motion:prefersLess?0:.83,
+  name:'Rook',primary:0,difficulty:1,quality:-1,fov:66,sensitivity:1,adsSensitivity:1,aimSlowdown:true,motion:prefersLess?0:.83,
   grain:true,subtitles:true,volume:.74,music:.6,voice:.84,muted:false,
   invert:false,aimToggle:matchMedia('(pointer:coarse)').matches,showFps:false,records:{},
 }
@@ -29,7 +29,7 @@ export function preferences(){
     for(const key of Object.keys(defaults)) {
       if(typeof defaults[key]==='boolean' && typeof value[key]==='boolean')clean[key]=value[key]
     }
-    for(const [key,lo,hi] of [['sensitivity',.2,3],['motion',0,1],['fov',52,88],['volume',0,1],['music',0,1],['voice',0,1]]){
+    for(const [key,lo,hi] of [['sensitivity',.2,3],['adsSensitivity',.4,1.6],['motion',0,1],['fov',52,88],['volume',0,1],['music',0,1],['voice',0,1]]){
       if(Number.isFinite(value[key]))clean[key]=clamp(value[key],lo,hi)
     }
     if([0,1,2].includes(value.difficulty))clean.difficulty=value.difficulty
@@ -253,7 +253,7 @@ export function bindMenu(settings,actions) {
       ['Move','W A S D','Left stick'],['Look','Mouse','Right stick'],
       ['Fire','LMB','RT'],['Aim','RMB','LT'],['Toggle aim','X','–'],
       ['Reload','R','X'],['Melee','V / F','RB'],['Primary / sidearm','1 / 2 · wheel','Y'],['Respawn weapon','1 / 2 / 3','← ↓ →'],['Respawn preset','Q / E · wheel','LB / RB'],['Sprint','Shift','LS'],
-      ['Jump','Space','A'],['Crouch','C / Ctrl','B'],
+      ['Jump / vault','Space','A'],['Crouch','C / Ctrl','B'],
       ['Slide','Sprint + C','Sprint + B'],['Cancel slide','C / Jump','B / Jump'],['Thermal pulse','Q / E','LB'],
       ['Scoreboard','Tab','View'],['Menu','Esc / P','Menu']
     ]
@@ -261,7 +261,8 @@ export function bindMenu(settings,actions) {
     if(coarse){
       const gestures=[
         ['Move','Drag left stick'],['Look','Drag right side'],['Sprint','Push stick fully in any direction'],
-        ['Fire','Hold and drag Fire'],['Aim',settings.aimToggle?'Tap Aim':'Hold Aim'],
+        ['Fire','Hold and drag Fire'],['Aim',settings.aimToggle?'Tap Aim':'Hold and drag Aim'],
+        ['Jump / vault','Tap Jump near low cover'],
         ['Slide','Sprint and tap Slide'],['Cancel slide','Tap Slide again or jump'],['Crouch','Hold Slide'],['Reload','Tap Load'],
         ['Switch weapon','Tap Swap'],['Melee','Tap Strike'],['Scoreboard','Tap radar'],['Menu','Tap II']
       ]
@@ -287,12 +288,16 @@ export function bindMenu(settings,actions) {
       desc('Drag to rotate. X inspects, Y compares, R edits presets and Enter equips. Use the right stick to rotate and the triggers to zoom during inspection. In respawn, cycle presets with the wheel, Q / E, LB / RB or the on-screen arrows.',true)
     }
     section('Field notes')
+    desc('Keep sprinting to reach top speed for a short burst. Jump toward a low barrier or crate to vault it. Aim or fire at any point to bring your weapon up.')
+    desc('Three eliminations in one life earn your team a nine-second radar sweep. Hollow diamonds show the last reported position. Each new sweep updates them every three seconds.',true)
     desc('Cyan markers identify teammates. Red markers appear when opponents fire. Pulse reveals enemies through cover for 4.5 seconds and disrupts nearby opponents in view. Whiteout starts earlier in shorter matches. During the storm, hold the cyan relay uncontested for four seconds. Earn three points, a fresh Pulse and ten seconds of faster fire and reloads. Attacking, using Pulse or entering a live relay ends spawn protection. Multiplayer continues while the menu is open.')
     if(!coarse)desc('Click the arena to recapture your mouse. If prompted, allow pointer lock. When capture is unavailable, drag or use the arrow keys to look and press G to fire.',true)
   }
   function options(){
     section('Gameplay')
     slider('sensitivity','Look sensitivity',.2,3,.05,v=>v.toFixed(2))
+    slider('adsSensitivity','Aim sensitivity',.4,1.6,.05,v=>v.toFixed(2)+'x')
+    toggle('aimSlowdown','Aim slowdown on touch and controller')
     slider('fov','Vertical FOV',52,88,1,x=>x+'°')
     toggle('aimToggle','Toggle aim')
     toggle('invert','Invert vertical look')

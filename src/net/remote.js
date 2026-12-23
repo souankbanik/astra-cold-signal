@@ -5,7 +5,7 @@ import {angle,seededRandom} from '../game/math.js'
 import {present} from '../game/events.js'
 import {encodeControl,unpackFighter} from './protocol.js'
 
-const axes=['x','y','z','move','ads','crouch','slide','sprint','pitch','phase']
+const axes=['x','y','z','move','ads','crouch','slide','sprint','rush','pitch','phase']
 export class RemoteMatch {
   constructor(world,room,connection){
     this.world=world;this.roomCode=room.code;this.connection=connection
@@ -13,17 +13,28 @@ export class RemoteMatch {
     this.goal=room.goal;this.rules=rulesets[room.difficulty]
     this.players=room.seats.map(seat=>makeFighter(seat,room.size))
     this.player=this.players[room.me];this.enemies=this.players.filter(e=>e!==this.player)
-    this.score=[0,0];this.status='playing';this.events=[]
+    this.score=[0,0];this.recon=[null,null];this.status='playing';this.events=[]
     this.countdown=3;this.remaining=480;this.time=0;this.frame=-1
     this.pulseTime=-99;this.seq=0;this.pending=[]
-    this.predictor={world,rules:this.rules,random:seededRandom(23),fire(){},melee(){},emit(){},overload(){}}
+    this.triggers=new Map()
+    this.localShotAge=99
+    this.predictor={world,rules:this.rules,random:seededRandom(23),fire:p=>this.trigger(p),melee(){},emit(){},overload(){}}
+  }
+  trigger(p){
+    // The predicted magazine may advance while the server score stays put.
+    // Replaying an unacknowledged input advances only this ordinal.
+    const serial=p.nextShot=(p.nextShot??p.stats.shots)+1
+    if(p!==this.player||this.triggers.has(serial))return
+    this.triggers.set(serial,{life:p.life,weapon:p.weapon,seq:this.seq})
+    this.localShotAge=0
+    this.events.push({type:'fire',actor:p.id,team:p.team,weapon:p.weapon,predicted:true})
   }
   apply(frame){
     if(frame.round!==this.round||frame.tick<=this.frame)return
     const initial=this.frame===-1
     const steps=Math.min(3,frame.tick-this.frame)
     this.time=frame.tick*TICK;this.frame=frame.tick
-    this.remaining=frame.remaining;this.countdown=frame.countdown;this.score=frame.score;this.signal=frame.signal
+    this.remaining=frame.remaining;this.countdown=frame.countdown;this.score=frame.score;this.signal=frame.signal;this.recon=frame.recon??[null,null]
     this.ping=this.connection.ping
     for(const packed of frame.players){
       const next=unpackFighter(packed)
@@ -34,6 +45,8 @@ export class RemoteMatch {
         // deliberately omits it, so seed prediction with the current values.
         const sway={swayX:p.swayX,swayY:p.swayY,yawSpeed:p.yawSpeed,pitchSpeed:p.pitchSpeed}
         Object.assign(next,sway)
+        next.nextShot=next.stats.shots
+        if(fresh||p.weapon!==next.weapon)this.localShotAge=99
         if(fresh||next.death>=0)this.pending=[]
         else{
           // Local look never waits on the network. Reapply unacknowledged
@@ -62,13 +75,29 @@ export class RemoteMatch {
         p.blendSteps=fresh?0:steps
       }
     }
-    for(const event of frame.events)present(this,event)
+    for(const event of frame.events){
+      if(event.type==='fire'&&event.actor===this.player.id){
+        const shot=this.triggers.get(event.serial)
+        if(shot&&shot.life===event.life&&shot.weapon===event.weapon){
+          // Keep the authoritative tracer, physics and impacts. The local
+          // trigger already produced its flash, ejection and gun report.
+          present(this,{...event,confirmed:true})
+          continue
+        }
+        this.localShotAge=0
+      }
+      present(this,event)
+    }
+    for(const [id,shot] of this.triggers){
+      if(id<=this.stats.shots||shot.life!==this.player.life||shot.seq+3<this.player.ack||this.seq-shot.seq>30)this.triggers.delete(id)
+    }
     if(frame.winner!==null&&this.status==='playing')present(this,{type:'finish',winner:frame.winner})
   }
   tick(input) {
     if(this.status!=='playing')return
     const p=this.player
     this.time+=TICK
+    this.localShotAge+=TICK
     for(const remote of this.enemies)if(remote.target){
       // Spread each 20 Hz snapshot evenly over the 60 Hz simulation.
       // Stop at the last known pose if an update is delayed.
@@ -88,6 +117,10 @@ export class RemoteMatch {
     if(p.death>=0)return
     this.pending.push({seq,yaw:p.yaw,pitch:p.pitch,input:{...input}})
     if(this.pending.length>16)this.pending.shift()
-    if(!this.countdown)updatePlayer(this.predictor,p,input,TICK)
+    if(!this.countdown){
+      const weapon=p.weapon
+      updatePlayer(this.predictor,p,input,TICK)
+      if(weapon!==p.weapon)this.localShotAge=99
+    }
   }
 }

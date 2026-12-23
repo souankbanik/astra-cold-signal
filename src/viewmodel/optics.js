@@ -49,18 +49,24 @@ export function optics(parts) {
         alpha*=1.-.45*scope*ads;
         tint+=flare*.14+vec3(.28,.78,1.)*light;
         float enabled=smoothstep(.55,.91,ads);
+        float pixel=max(fwidth(ray.x),fwidth(ray.y));
         float axis=min(a.x,a.y);
-        float crossbar=stroke(axis,.0019)*smoothstep(.026,.034,dist);
-        float thick=stroke(axis,.0049)*smoothstep(.181,.193,dist);
-        float tick=abs(fract(max(a.x,a.y)*25.+.5)-.5)/25.;
-        float hashes=stroke(tick,.00187)*step(axis,.011)*step(.034,dist);
-        float grid=max(max(crossbar,thick),hashes)*scope;
-        float pin=stroke(dist,.0048);
+        float hair=max(.00135,pixel*.46);
+        float crossbar=stroke(axis,hair)*smoothstep(.018,.024,dist);
+        float post=stroke(axis,max(.0051,pixel*.94))*smoothstep(.174,.195,dist);
+        float tick=max(a.x,a.y)/.042;
+        float major=1.-mod(floor(tick+.5),2.);
+        float hashes=stroke((fract(tick+.5)-.5)*.042,hair)*step(axis,.009+.007*major)*step(.031,dist);
+        float grid=max(max(crossbar,post),hashes)*scope;
+        // Preserve a crisp aiming point even below 500p. The open centre
+        // keeps the target visible behind the short windage marks.
+        float dotRadius=mix(max(.0051,.93*pixel),max(.00355,.84*pixel),scope);
+        float pin=stroke(dist,dotRadius);
         // Fine illuminated point with short horizontal witnesses. The gap
         // leaves the target visible even at a low internal resolution.
         float wings=smoothstep(.023,.026,a.x)*(1.-smoothstep(.044,.048,a.x))*(1.-scope);
-        float mark=max(pin,max(wings*stroke(a.y,.0024),scope*stroke(dist-.019,.0018)*.88));
-        float ink=max(grid,max(stroke(dist,.0087),wings*stroke(a.y,.0049)));
+        float mark=max(pin,wings*stroke(a.y,.0024));
+        float ink=max(grid,max(stroke(dist,max(mix(.0087,.0067,scope),dotRadius+.87*pixel)),wings*stroke(a.y,.0049)));
         tint=mix(tint,vec3(.001,.006,.008),ink*enabled);
         alpha=max(alpha,.85*enabled*ink);
         tint=mix(tint,mix(vec3(4.3,.15,.016),vec3(2.8,.064,.003),scope),mark*enabled);

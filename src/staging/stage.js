@@ -2,6 +2,7 @@ import * as T from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {weapons} from '../game/weapons.js'
 import {asset} from '../assets.js'
+import {integratedGraphics,rendererId} from '../world/quality.js'
 import {loadReflection} from '../world/reflections.js'
 import {loadFile,withDeadline} from '../loading.js'
 import {loadModel} from '../viewmodel/finish.js'
@@ -66,8 +67,9 @@ function mist(scene){
   }
 }
 
-export async function createStage(settings,foley,needed=()=>true){
+export async function createStage(settings,foley,needed=()=>true,progress=()=>{}){
   const canvas=document.getElementById('operator-view')
+  if(!needed())return null
   const camera=new T.PerspectiveCamera(26,1,.03,10)
   const scene=new T.Scene(),actor=new T.Group(),gun=new T.Group(),parts={}
   const lighting=loadReflection('hangar').catch(()=>null)
@@ -77,8 +79,29 @@ export async function createStage(settings,foley,needed=()=>true){
     for(const name of list)group.add(parts[name]=new T.Group())
     gun.add(group);return group
   })
-  const character=loadFile(asset('/art/rook.glb')).then(file=>file.arrayBuffer()).then(buffer=>new GLTFLoader().parseAsync(buffer,''))
-  const [{scene:model},arsenal,probe]=await Promise.all([character,loadModel(parts),lighting])
+  // Parallel downloads can finish in either order. Credit each only once.
+  let transfer=0,decoded=false,armed=false,lit=false
+  function update(){
+    progress(8+Math.floor(transfer*29)+15*decoded+18*armed+4*lit,
+      !decoded?'Loading operator':!armed?'Fitting weapons':'Lighting hangar')
+  }
+  update()
+  const character=loadFile(asset('/art/rook.glb'),9000,n=>{
+    transfer=Math.max(transfer,n)
+    update()
+  }).then(async file=>{
+    transfer=1
+    update()
+    const model=await new GLTFLoader().parseAsync(await file.arrayBuffer(),'')
+    decoded=true
+    update()
+    return model
+  })
+  const [{scene:model},arsenal,probe]=await Promise.all([
+    character,loadModel(parts).then(value=>{armed=true;update();return value}),
+    lighting.then(value=>{lit=true;update();return value})
+  ])
+  progress(76,'Equipping operator')
   scene.environment=probe?.texture??environment()
   await new Promise(resolve=>requestAnimationFrame(resolve))
   if(!needed())return null
@@ -172,7 +195,7 @@ export async function createStage(settings,foley,needed=()=>true){
   let previous=-1,current=-1,next=-1,swap=0,focus=0,inspect=false,isolated=false,deployTime=-1
   let wantedYaw=0,wantedPitch=0,wantedZoom=0,yaw=0,pitch=0,zoom=0
   let still='',shadow=true,elapsed=0,departure=0
-  let last=0,time=0,breathing=.4,glance=0,until=4,down=false,section=0,panel=0
+  let last=0,lastTick=0,time=0,breathing=.4,glance=0,until=4,down=false,section=0,panel=0
   let pointer,quality=1,tally=0,count=0,headroom=0,slow=0,shadowTime=-Infinity
   function change(id){
     previous=current
@@ -205,6 +228,14 @@ export async function createStage(settings,foley,needed=()=>true){
   canvas.onlostpointercapture=()=>pointer=null
   canvas.onwheel=e=>{e.preventDefault();zoomBy(-Math.sign(e.deltaY)*.1)}
   function draw(now,active,state,drawer){
+    const interval=lastTick?(now-lastTick)/1000:.016
+    lastTick=now
+    // Idle breathing needs half the draws on a 60 Hz display. Wake on
+    // the first interaction, keeping inspections and deployment at full rate.
+    const idle=last&&!pointer&&!inspect&&!focus&&!swap&&current===next&&deployTime<0
+      &&Math.abs(wantedYaw-yaw)+Math.abs(wantedPitch-pitch)+Math.abs(wantedZoom-zoom)<.002
+      &&Math.abs(section-Number(active))<.002&&Math.abs(panel-Number(drawer||state==='network'))<.002
+    if(idle&&now-last<32.5)return
     const dt=last?clamp((now-last)/1000,0,.095):.016
     last=now
     const motion=settings.motion,quiet=motion<.01
@@ -214,8 +245,8 @@ export async function createStage(settings,foley,needed=()=>true){
     // Downshift on sustained missed refreshes. A single import, resize or
     // tab switch must not pull the stage down an entire quality tier.
     if(settings.quality===-1&&elapsed>.45&&!quiet&&!document.hidden&&state!=='loading'){
-      tally+=Math.min(.04,dt);count++
-      if(dt>.021)slow++
+      tally+=Math.min(.04,interval);count++
+      if(interval>.021)slow++
       if(count>=24){
         const average=tally/count
         if(slow>=4&&average>.0186){
@@ -380,7 +411,11 @@ export async function createStage(settings,foley,needed=()=>true){
       shadowTime=now
     }
     renderer.render(scene,camera)
-    if(!canvas.classList.contains('ready'))canvas.classList.add('ready')
+    if(!canvas.classList.contains('ready')&&canvas.width>1&&canvas.height>1){
+      if(renderer.getContext().isContextLost())throw Error('WebGL context lost')
+      if(!renderer.info.render.calls)throw Error('Operator did not render')
+      canvas.classList.add('ready')
+    }
   }
   await new Promise(resolve=>requestAnimationFrame(resolve))
   if(!needed())return null
@@ -392,7 +427,9 @@ export async function createStage(settings,foley,needed=()=>true){
   renderer.shadowMap.autoUpdate=false
   select(settings.primary,true)
   camera.position.set(0,1.33,2.8)
+  progress(86,'Preparing shaders')
   await withDeadline(renderer.compileAsync(scene,camera),22000,'Operator preview')
+  progress(96,'Rendering operator')
   function dispose(){
     const resources=new Set([scene.environment,key.shadow,arsenal.rime])
     scene.traverse(o=>{
@@ -407,11 +444,14 @@ export async function createStage(settings,foley,needed=()=>true){
       item?.dispose()
     }
     renderer.dispose()
+    // Drop multisampled renderbuffers too. The next visit creates a
+    // fresh context on this canvas with the original camera settings.
+    canvas.width=canvas.height=1
     canvas.style.filter=canvas.style.left=canvas.style.width=''
     canvas.classList.remove('ready')
     canvas.onpointermove=canvas.onpointerdown=canvas.onlostpointercapture=canvas.onwheel=null
   }
-  return {draw,select,turn,reset,dispose,zoom:zoomBy,
+  return {draw,select,turn,reset,dispose,zoom:zoomBy,integrated:integratedGraphics(rendererId(renderer)),
     deploy(){deployTime=departure=0;reset()},
     cancel(){deployTime=-1;departure=0},
     inspect(value){inspect=value;reset()}

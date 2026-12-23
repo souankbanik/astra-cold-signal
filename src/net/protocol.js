@@ -41,10 +41,13 @@ const round=n=>Math.round(n*1000)/1000
 export function packFighter(p){
   const flags=(p.bot?1:0)|(p.grounded?2:0)|(p.frag?4:0)|(p.critical?8:0)|(p.firing?16:0)
   const values=[p.id,p.team,p.name,flags,p.attacker]
-  for(const k of core)values.push(round(p[k]))
+  // Quantizing 1/15 to .067 adds a full simulation tick to a VEX burst
+  // during replay. Keep the action timer precise at cadence boundaries.
+  for(const k of core)values.push(k==='delay'?p[k]:round(p[k]))
   for(const k of stats)values.push(p.stats[k])
   // Optional trailing fields preserve existing stat offsets on older clients.
-  values.push(round(p.slideBuffer),round(p.impactPower))
+  values.push(round(p.slideBuffer),round(p.impactPower),
+    round(p.runTime),round(p.sprintRest),round(p.rush),round(p.vault),round(p.stanceSpeed),p.holsteredDelay)
   return values
 }
 export function unpackFighter(values){
@@ -54,11 +57,17 @@ export function unpackFighter(values){
   for(const k of core)p[k]=values[i++]
   for(const k of stats)p.stats[k]=values[i++]
   p.slideBuffer=values[i++]??0
-  p.impactPower=values[i]??.7
+  p.impactPower=values[i++]??.7
+  p.runTime=values[i++]??0
+  p.sprintRest=values[i++]??0
+  p.rush=values[i++]??0
+  p.vault=values[i++]??0
+  p.stanceSpeed=values[i++]??0
+  p.holsteredDelay=values[i]??0
   return p
 }
 export function snapshot(sim,roundId,drain=true){
-  return {type:'frame',round:roundId,tick:sim.frame,signal:{...sim.signal},score:sim.score.slice(),winner:sim.winner,
+  return {type:'frame',round:roundId,tick:sim.frame,signal:{...sim.signal},recon:sim.recon.slice(),score:sim.score.slice(),winner:sim.winner,
     remaining:round(sim.remaining),countdown:round(sim.countdown),
     players:sim.players.map(packFighter),events:drain?sim.stream.splice(0):[]}
 }

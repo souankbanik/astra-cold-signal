@@ -267,14 +267,13 @@ export function bindLoadouts(settings,actions,save,refresh,open){
     }
     return false
   }
-  // A player who deploys straight from the first paint doesn't need
-  // the separate character renderer competing with the arena for the GPU.
+  // A rematch can go directly to the arena without rebuilding the hangar.
   const previewNeeded=()=>!home.hidden&&document.body.dataset.state!=='loading'
   function draw(time){
     if(!stage&&!loading&&!failed&&previewNeeded()){
       loading=true
       label('stage-status','Preparing operator…')
-      import('../staging/stage.js').then(m=>m.createStage(settings,actions.foley,previewNeeded)).then(view=>{
+      import('../staging/stage.js').then(m=>m.createStage(settings,actions.foley,previewNeeded,actions.stageProgress)).then(view=>{
         label('stage-status','')
         loading=false
         if(!view)return
@@ -287,11 +286,17 @@ export function bindLoadouts(settings,actions,save,refresh,open){
       }).catch(err=>{
         console.warn('Operator preview unavailable',err)
         failed=true;loading=false
+        actions.stageFailure?.(err)
         label('stage-status','Operator preview unavailable')
         update()
       })
     }
-    stage?.draw(time,active,home.classList.contains('departing')?'loading':document.body.dataset.state,$('drawer').open)
+    if(!stage)return
+    stage.draw(time,active,home.classList.contains('departing')?'loading':document.body.dataset.state,$('drawer').open)
+    if(!stage.presented&&$('operator-view').classList.contains('ready')){
+      stage.presented=true
+      actions.stageReady?.(stage.integrated)
+    }
   }
   function screen(next){
     const visible=['menu','loading','network'].includes(next)
@@ -302,7 +307,7 @@ export function bindLoadouts(settings,actions,save,refresh,open){
       back()
     }
     clearTimeout(recycle)
-    if(!visible)recycle=setTimeout(()=>{if(home.hidden){stage?.dispose();stage=null}},3500)
+    if(!visible)recycle=setTimeout(()=>{if(home.hidden){stage?.dispose();stage=null}},stage?.integrated?1750:3500)
     if(next==='loading')stage?.deploy()
     else if(visible)stage?.cancel()
   }

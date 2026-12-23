@@ -6,6 +6,7 @@ import { gun, weapons, SIDEARM } from '../game/weapons.js'
 import { DURATION, HOLD, inZone, objective, stormStrength } from '../game/signal.js'
 import { TEAMS } from '../game/rules.js'
 import { sight } from '../game/collision.js'
+import {STREAK,INTERVAL,radarContact} from '../game/recon.js'
 import { clock, format } from './menu.js'
 
 const white='#f4f7f5', muted='#c1cfd5', amber='#ffc983', cyan='#79ebfb', red='#ff7967'
@@ -135,6 +136,7 @@ export class Hud {
   reset(){
     this.input.trackRespawn?.(null)
     this.awards=[]
+    this.protectedAt=-10
     this.feed=[]
     this.arcs=Array.from({length:4},()=>({t:-10,dir:0}))
     this.medal=null
@@ -159,6 +161,9 @@ export class Hud {
   }
   clear(){this.c.clearRect(0,0,this.w,this.h)}
   event(e,t) {
+    if(e.type==='protected'){
+      this.protectedAt=t
+    }else if(e.type==='hit'||e.type==='spawn')this.protectedAt=-10
     if(e.type==='award'){
       this.awards.unshift({...e,t})
       this.awards.length=Math.min(3,this.awards.length)
@@ -204,9 +209,11 @@ export class Hud {
       ring(c,tx,tz,1.4+Math.sin(sim.time*6)*.35,0,PI2,white,.48)
     }
     c.restore()
-    const sweep=(sim.time%2.6)/2.6
-    c.globalAlpha=.25*(1-sweep)
-    ring(c,0,0,r*sweep*1.5,0,PI2,'#9ceaff',1.1)
+    const recon=sim.recon?.[p.team]
+    const age=recon?Math.max(0,sim.time-recon.time):0
+    const sweep=recon?clamp(age/1.15):(sim.time%2.6)/2.6
+    c.globalAlpha=(recon?.94:.25)*(1-sweep)
+    ring(c,0,0,r*sweep*1.5,0,PI2,cyan,recon?2.1:1.1)
     c.globalAlpha=1
     const cone=c.createRadialGradient(0,0,1,0,0,r*1.52)
     cone.addColorStop(0,'#b6eff44a');cone.addColorStop(1,'#b6eff407')
@@ -225,14 +232,23 @@ export class Hud {
     for(const e of sim.players){
       if(e.id===p.id||e.death>=0)continue
       const ally=e.team===p.team
-      const dx=e.x-p.x,dz=e.z-p.z
-      if(!ally&&!p.thermal&&e.shot>1.28&&!e.stun)continue
+      const live=ally||p.thermal||e.shot<=1.28||e.stun
+      const fix=live?e:radarContact(recon,e)
+      if(!fix)continue
+      const dx=fix.x-p.x,dz=fix.z-p.z
       const u=(dx*cos-dz*sin)*m,v=(dx*sin+dz*cos)*m
       const radius=Math.max(Math.abs(u),Math.abs(v))
       const edge=radius>r-7,scale=edge?(r-7)/radius:1
       c.save()
       c.translate(u*scale,v*scale)
-      if(edge){
+      if(!live){
+        c.globalAlpha=1-.43*clamp(age/INTERVAL)
+        const shape=edge?[[0,-4],[4.5,2],[-4.5,2],[0,-4]]:[[0,-5.5],[5.5,0],[0,5.5],[-5.5,0],[0,-5.5]]
+        if(edge)c.rotate(Math.atan2(u,-v))
+        polygon(c,shape,'#23151a')
+        polygon(c,shape,red,2.25)
+        if(age<.55)ring(c,0,0,6+age*13,0,PI2,red,1.3)
+      }else if(edge){
         c.rotate(Math.atan2(u,-v))
         polygon(c,[[-4.5,2],[0,-4],[4.5,2]],ally?cyan:red)
       }else if(ally){
@@ -263,6 +279,13 @@ export class Hud {
     text(c,locationName(p),pad+7,row+10,13.7,white,'left',.9,size-34,600)
     code(c,heading(p.yaw),pad+size-6,row+11,12,cyan,'right')
     this.mapBottom=row+22
+    if(recon){
+      // Use the existing radar footprint even on a short landscape screen.
+      inset(c,navy,pad,pad,size,20)
+      text(c,'RECON',pad+7,pad+9,13.5,cyan,'left',1.15)
+      code(c,Math.max(0,Math.ceil(recon.until-sim.time))+'s',pad+size-6,pad+9,12,white,'right')
+      inset(c,cyan,pad,pad+19,size*(1-clamp(age/INTERVAL)),1.7)
+    }
     c.restore()
   }
   score(sim){
@@ -523,6 +546,17 @@ export class Hud {
       text(c,'PROTECTED',16,-1,14.5,cyan)
       code(c,(Math.ceil(p.shield*10)*.1).toFixed(1)+'s',99,0,12,white)
       c.restore()
+    }else if(p.streak>0){
+      const lit=(p.streak-1)%STREAK+1,y=bottom-73
+      const earned=lit===STREAK&&sim.recon?.[p.team]
+      const tint=earned?cyan:amber
+      wash(c,0,y-14,hpWidth+pad+20,24,.68)
+      for(let i=0;i<STREAK;i++){
+        const x=pad+i*11+1
+        polygon(c,[[x,y+5],[x+4,y-5],[x+11,y-5],[x+7,y+5]],i<lit?tint:'#dbe9ed59')
+      }
+      text(c,p.streak+' STREAK',pad+43,y-1,14,white,'left',.75)
+      if(earned)text(c,'RECON',pad+hpWidth,y-1,13,cyan,'right',.5)
     }
     const weapon=gun(p),right=w-pad,ammo=displayedCharge(p.ammo,p.reload,weapon.mag)
     const low=ammo<=Math.ceil(weapon.mag*.2)
@@ -554,7 +588,7 @@ export class Hud {
     c.save()
     c.translate(w*.5,h*.5)
     const motion=this.settings.motion
-    const recoil=motion*3.3*Math.exp(-p.shot*26)
+    const recoil=motion*3.3*Math.exp(-(sim.localShotAge??p.shot)*26)
     const space=6+gun(p).spread*(5*p.move+1.18*p.bloom+7*Number(!p.grounded))*(1-p.crouch*.26)+recoil
     const ready=clamp(p.equip*2)*(p.reload||p.strike?.27:1)
     // Keep the centre point through sprint and the optical handoff.
@@ -573,6 +607,16 @@ export class Hud {
     c.globalAlpha=clamp((.93-p.ads)*4)*ready
     c.fillStyle=white;c.beginPath();c.arc(0,0,1.82,0,PI2);c.fill()
     c.strokeStyle='#041022ca';c.lineWidth=1.25;c.stroke()
+    if(p.weapon===2&&p.delay>0&&!p.reload&&p.ammo>0&&p.ads>.7){
+      // Paired bars close as the next round becomes available.
+      const left=clamp(p.delay/(p.delay+p.shot))
+      c.globalAlpha=clamp(left*8)
+      for(const side of [-1,1]){
+        const x=side*(5+left*16)
+        inset(c,'#06121de0',x-4.5,35,9,4)
+        inset(c,white,x-3.5,36,7,2)
+      }
+    }
     // Confirm scored damage only. Paired tips distinguish head hits by shape.
     const life=p.frag?.35:p.critical?.245:.17
     if(p.hit<life){
@@ -593,6 +637,14 @@ export class Hud {
     }
     c.globalAlpha=1
     outlined(c)
+    if(sim.time-this.protectedAt<.65){
+      c.save()
+      c.globalAlpha=clamp((.65-sim.time+this.protectedAt)*5)
+      c.translate(0,-48)
+      c.strokeStyle=cyan;c.lineWidth=2;c.stroke(shield)
+      text(c,'PROTECTED',0,-19,13,cyan,'center',1.3)
+      c.restore()
+    }
     for(const arc of this.arcs){
       const age=sim.time-arc.t
       if(age>=1.1||age<0)continue

@@ -4,7 +4,11 @@ Third-party materials and software
 
 Kestrel Ridge and its in-match actors, aircraft, interface, original level and effects are authored for this game.
 The cargo hold plate (adapted from a supplied reference), title art and two alpine backdrops were generated with the built-in OpenAI image tool.
-ElevenLabs Sound Effects v2 supplied Whiteout wind, snow steps, rifle reloads and the menu and Loadouts latch, glove, sling and weapon actions (kit*.ogg).
+ElevenLabs Sound Effects v2 supplied the Kestrel sniper report, Whiteout wind, snow steps, rifle reloads and the menu and Loadouts latch, glove, sling and weapon actions (kit*.ogg).
+The outdoor sniper echo, other weapon reports and elimination cue use recordings from the ElevenLabs sound effects library.
+https://elevenlabs.io/sound-effects/firing
+https://elevenlabs.io/sound-effects/rifle
+https://elevenlabs.io/sound-effects/headshot
 The score and remaining effects are synthesized locally. Radio performances are generated
 with Kokoro-82M (bf_emma) and processed with the project's own field-radio effects.
 https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX

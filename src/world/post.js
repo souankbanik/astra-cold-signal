@@ -111,7 +111,7 @@ const film=/* glsl */`
 uniform sampler2D image, bloom;
 uniform vec2 px;
 uniform vec2 sunScreen,region;
-uniform float t,aspect,damage,stress,glare,pulse,grain;
+uniform float t,aspect,damage,stress,glare,pulse,grain,scope;
 varying vec2 vUv;
 // The world may only occupy the lower-left portion of the target. Clamp
 // the anti-aliasing taps to that region, including its last half texel.
@@ -163,6 +163,12 @@ void main(){
   gl_FragColor=vec4(c,1.);
   #include <tonemapping_fragment>
   vec3 outColor=gl_FragColor.rgb;
+  // Peripheral falloff at eye relief, independent of the render scale.
+  // Keep peripheral movement visible without a second camera pass.
+  if(scope>0.){
+    float outside=scope*smoothstep(.164,.25,length(coord*vec2(aspect,1.)));
+    outColor=mix(outColor,vec3(gray(outColor)),.26*outside)*(1.-.29*outside);
+  }
   outColor=mix(outColor,vec3(gray(outColor)),stress*.64);
   float grainSample=noise(gl_FragCoord.xy+fract(t*vec2(23.,7.))*54.);
   float v=smoothstep(.024,.47,dist2+grainSample*.009);
@@ -210,7 +216,7 @@ export class Grade {
     }
     this.out=quad(film,{
       image:this.layer.texture,bloom:this.bloom?.texture,px:this.px,t:0,aspect:1,damage:0,
-      sunScreen:new T.Vector2(),region:new T.Vector2(1,1),glare:0,pulse:0,stress:0,grain:1,
+      sunScreen:new T.Vector2(),region:new T.Vector2(1,1),glare:0,pulse:0,stress:0,grain:1,scope:0,
     },{SMOOTH:1,...(level>0?{GLOW:1}:{})})
   }
   compile(){
@@ -283,6 +289,7 @@ export class Grade {
     u.glare.value=fx.glare
     u.damage.value=fx.damage
     u.stress.value=fx.stress
+    u.scope.value=fx.scope??0
     u.grain.value=fx.grain
     u.pulse.value=fx.pulse
     r.setRenderTarget(null)

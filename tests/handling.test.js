@@ -40,6 +40,37 @@ test('SMG fires at a steady 900 rpm and recentres on the new look direction',()=
   assert.ok(Math.abs(p.kickYaw)+p.kick<.00004)
 })
 
+test('a rifle burst climbs predictably and bracing reduces recoil',()=>{
+  for(const id of [0,1]){
+    const standing=lane(id),low=lane(id)
+    standing.tick({aim:true},24)
+    low.tick({aim:true,crouch:true},24)
+    standing.tick({aim:true,pressed:true})
+    low.tick({aim:true,crouch:true,pressed:true})
+    const first=standing.p.kick
+    assert.ok(low.p.kick<first*.9)
+    standing.tick({aim:true,fire:true},Math.round(weapons[id].interval*5/TICK))
+    assert.ok(standing.p.kick>first*1.5)
+    standing.tick({aim:true},36)
+    assert.ok(standing.p.kick<.00008)
+  }
+})
+
+test('swapping to a ready sidearm does not erase the independent Kestrel cooldown',()=>{
+  const {p,tick,shots}=lane(2)
+  tick({pressed:true})
+  tick({secondary:true,fire:true},10)
+  assert.equal(shots.length,2)
+  assert.equal(p.weapon,3)
+  const restored=unpackFighter(packFighter(p))
+  assert.equal(restored.holsteredDelay,p.holsteredDelay)
+  tick({primary:true,fire:true},34)
+  assert.equal(p.weapon,2)
+  assert.equal(shots.length,2)
+  tick({fire:true})
+  assert.equal(shots[2],46)
+})
+
 test('every weapon raises on the first frame, reverses mid-raise and settles completely',()=>{
   for(const [id,w] of weapons.entries()){
     const {p,tick}=lane(id===3?0:id)

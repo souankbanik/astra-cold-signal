@@ -7,7 +7,7 @@ export const GOALS=[10,20,30,40,50]
 export const DEFAULT_GOALS={1:10,2:20,4:40}
 export const TIME_LIMIT=8*60
 export const AI_NAMES=['Nova','Quartz','Lynx','Vesper','Atlas','Hex','Sable','Valkyrie']
-export const rulesets=['Recruit','Operator','Veteran'].map(name=>({name,healDelay:3.65}))
+export const rulesets=['Recruit','Operator','Veteran'].map(name=>({name,healDelay:3}))
 export const comms={
  ready:'Team deathmatch. Move out.',
  lead:'We have the lead.',
@@ -33,7 +33,8 @@ export function emptyStats(){
   return {score:0,signals:0,kills:0,deaths:0,assists:0,critical:0,shots:0,hits:0,combo:0,damage:0}
 }
 export function botSeat(id,size){
-  return {id,name:AI_NAMES[id],bot:true,team:id<size?0:1}
+  // Mirror the same role mix on both sides. A duel always starts on ARC-7.
+  return {id,name:AI_NAMES[id],bot:true,team:id<size?0:1,primary:[0,1,0,2][id%size]}
 }
 export function seatsFor(size,humans) {
   if(!SIZES.includes(size))throw new Error('Select 1v1, 2v2 or 4v4.')

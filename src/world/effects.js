@@ -52,7 +52,7 @@ export class Effects {
     this.arcStart=new T.Vector3()
     // Spent ferrules tumble away from the ejection port. All transforms and
     // ballistic state stay resident, including at overclocked SMG cadence.
-    this.shells=Array.from({length:18},()=>({pos:new T.Vector3(),v:new T.Vector3(),spin:0,age:1}))
+    this.shells=Array.from({length:18},()=>({pos:new T.Vector3(),v:new T.Vector3(),spin:0,age:1,scale:1}))
     this.cases=new T.InstancedMesh(new T.CylinderGeometry(.007,.008,.035,8),
       new T.MeshStandardMaterial({color:0xe3ad5b,metalness:.73,roughness:.28}),this.shells.length)
     this.cases.frustumCulled=false
@@ -165,19 +165,26 @@ export class Effects {
     bit.dust=dust;bit.flash=flash
     return bit.vel
   }
-  impact(e) {
+  impact(e,camera) {
     const unit=e.kind==='unit', soft=e.kind==='snow'
     const tint=unit?0xff6426:soft?0xe9f7ff:0xffb153
     const point=e.point
-    const power=e.kill?2.25:1
+    // Cap the apparent flash size by distance and zoom. Close bursts
+    // should read as sparks around the strike, leaving the sight clear.
+    const span=camera.position.distanceTo(point)*Math.tan(camera.fov*Math.PI/360)
+    const size=Math.min(1,span*.34)
+    const count=unit?(e.kill?15:e.critical?10:6):soft?7:12
     if(!unit)this.mark(e)
-    for(let i=0;i<(soft?7:13)*power;i++){
-      const vel=this.particle(point,tint,.14+rand(.38)*power,soft?.25+rand(.18):.045+rand(.062),soft||i%4===0)
+    for(let i=0;i<count;i++){
+      const width=soft?.19+rand(.15):unit?.038+rand(.035):.045+rand(.062)
+      const vel=this.particle(point,tint,unit?.08+rand(.18):.14+rand(.35),width*size,soft||(!unit&&i%4===0))
       vel.set(rad(3.7),rad(3.2)+2.4,rad(3.7))
       if(soft)vel.multiplyScalar(.43)
+      if(unit)vel.multiplyScalar(e.kill?.94:.61)
       if(e.normal)vel.addScaledVector(e.normal,2)
     }
-    this.particle(point,tint,.185,.88*power,false,true)
+    const flash=unit?(e.kill?.55:e.critical?.41:.31):.74
+    this.particle(point,tint,unit?.078:.128,Math.min(flash,span*(unit?.12:.22)),false,true)
   }
   event(e,vm,camera,sim){
     if(e.type==='remoteFire'){
@@ -185,15 +192,19 @@ export class Effects {
       this.line(origin,e.point,e.friendly?0x46caff:0xff4627)
     }
     if(e.type==='pulse')this.pulse.position.copy(e.point)
-    if(e.type==='impact')this.impact(e)
+    if(e.type==='impact')this.impact(e,camera)
     if(e.type==='fire'){
-      vm.camera.updateMatrixWorld()
-      vm.muzzle.getWorldPosition(a).project(vm.camera)
-      const start=b.set(a.x,a.y,0).unproject(camera).sub(camera.position).normalize()
-        .multiplyScalar(.84).add(camera.position)
-      this.line(start,e.point)
+      if(!e.predicted){
+        vm.camera.updateMatrixWorld()
+        vm.muzzle.getWorldPosition(a).project(vm.camera)
+        const start=b.set(a.x,a.y,0).unproject(camera).sub(camera.position).normalize()
+          .multiplyScalar(.84).add(camera.position)
+        this.line(start,e.point)
+      }
+      if(e.confirmed)return
       const shell=this.shells[this.nextShell++%this.shells.length]
       shell.age=0;shell.spin=rad(26)+28
+      shell.scale=(e.weapon===1||e.weapon===3?.72:1)*Math.min(1,camera.fov/59)
       shell.pos.set(.16-sim.player.ads*.1,-.114,-.44).applyQuaternion(camera.quaternion).add(camera.position)
       shell.v.set(1.72+rad(.28),1.65+rad(.43),-.25+rad(.34)).applyQuaternion(camera.quaternion)
     }
@@ -207,7 +218,7 @@ export class Effects {
     const p=sim.player
     const pulse=Math.exp(-delay*6.5)
     this.light.position.set(p.x-Math.sin(p.yaw)*.83,p.y+1.37,p.z-Math.cos(p.yaw)*.83)
-    this.light.intensity=Math.exp(-p.shot*25)*5.6+pulse*37
+    this.light.intensity=Math.exp(-(sim.localShotAge??p.shot)*25)*5.6+pulse*37
     this.pulse.visible=delay<.73
     if(this.pulse.visible){
       this.pulse.scale.setScalar(.23+delay*23)
@@ -263,7 +274,7 @@ export class Effects {
       if(shell.pos.y<.025){shell.pos.y=.025;shell.v.y=Math.abs(shell.v.y)*.28;shell.spin*=.66}
       tmp.position.copy(shell.pos)
       tmp.rotation.set(shell.age*shell.spin,.7,shell.age*34)
-      tmp.scale.setScalar(clamp((.76-shell.age)*12))
+      tmp.scale.setScalar(shell.scale*clamp((.76-shell.age)*12))
       tmp.updateMatrix()
       this.cases.setMatrixAt(this.cases.count++,tmp.matrix)
     }

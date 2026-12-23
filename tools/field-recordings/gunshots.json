@@ -1,0 +1,58 @@
+[
+  {
+    "weapon": "ARC-7",
+    "source": "ARC-7.opus",
+    "clip": "carbine",
+    "generation_id": "Sf77Wnjc4hMAMnDs2PaW",
+    "page": "https://elevenlabs.io/sound-effects/rifle",
+    "duration": 0.133,
+    "trim_db": -2.3
+  },
+  {
+    "weapon": "VEX-9",
+    "source": "VEX-9.opus",
+    "clip": "vector",
+    "generation_id": "bLWGETVO4cikumwbuOhf",
+    "page": "https://elevenlabs.io/sound-effects/rifle",
+    "duration": 0.243,
+    "trim_db": -1.6
+  },
+  {
+    "weapon": "KESTREL-M4",
+    "source": "KESTREL-M4.mp3",
+    "clip": "lance",
+    "generation_id": "2oIDwZKP9EhLrSrX9oEP",
+    "flow_id": "4hNtolrPPUzNo2IjzRgf",
+    "model": "eleven_text_to_sound_v2",
+    "echo": {
+      "source": "KESTREL-M4-echo.mp3",
+      "page": "https://elevenlabs.io/sound-effects/firing",
+      "url": "https://eleven-public-cdn.elevenlabs.io/payloadcms/4e0pon7jdy7-firing-sfx-7.mp3",
+      "start": 0.025,
+      "fade_in": 0.04,
+      "trim_db": -5.5
+    },
+    "duration": 1.37,
+    "fade_out": 0.17,
+    "trim_db": -4.4
+  },
+  {
+    "weapon": "S-12",
+    "source": "S-12.opus",
+    "clip": "hammer",
+    "generation_id": "Lqjrh1qrAZN1QJqrJd5P",
+    "page": "https://elevenlabs.io/sound-effects/rifle",
+    "duration": 0.119,
+    "trim_db": -3.2
+  },
+  {
+    "event": "Elimination",
+    "source": "Confirmed.mp3",
+    "clip": "resolve",
+    "page": "https://elevenlabs.io/sound-effects/headshot",
+    "url": "https://eleven-public-cdn.elevenlabs.io/payloadcms/5okvzsn5zr9.mp3",
+    "duration": 0.52,
+    "highpass_hz": 145,
+    "trim_db": -4
+  }
+]

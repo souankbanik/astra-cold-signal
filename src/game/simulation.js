@@ -7,6 +7,7 @@ import { TICK, COUNTDOWN, TIME_LIMIT, RESPAWN, emptyStats, rulesets, seatsFor, s
 import { gun,damageAt,validPrimary } from './weapons.js'
 import { newSignal,tickSignal,whiteoutScores,SCAN } from './signal.js'
 import { present } from './events.js'
+import {earnRecon,updateRecon} from './recon.js'
 export {TICK, rulesets, comms} from './rules.js'
 
 const bases=[
@@ -54,6 +55,7 @@ export class Simulation {
     this.stream=[]
     this.score=[0,0]
     this.signal=newSignal()
+    this.recon=[null,null]
     this.time=0;this.frame=0
     this.countdown=COUNTDOWN
     this.remaining=TIME_LIMIT
@@ -114,24 +116,39 @@ export class Simulation {
   selectSpawn(p) {
     let best,high=-Infinity
     const alive=this.players.filter(e=>e!==p&&e.death<0)
+    // Check both the current firing lane and where a moving opponent can
+    // actually be when the player clears the spawn. Never project past cover.
+    const threats=new Map()
+    for(const e of alive){
+      if(e.team===p.team)continue
+      const from=eye(e)
+      const next={x:e.x+e.vx*.72,y:from.y,z:e.z+e.vz*.72}
+      const moving=Math.hypot(e.vx,e.vz)>1.5&&freeAt(this.world,next.x,next.z,.33)
+        &&sight(this.world,{...from,y:.44},{...next,y:.44},.32)
+      threats.set(e,{from,next:moving?next:null})
+    }
     for(const point of this.spawnPoints) {
       let nearest=60,friend=60,exposed=0,blocked=false
-      const view={...point,y:1.23}
+      const view={...point,y:1.62}
       for(const e of alive){
         const distance=range(e,point)
         if(distance<2.15){blocked=true;break}
         if(e.team===p.team){friend=Math.min(friend,distance);continue}
-        nearest=Math.min(nearest,distance)
-        if(distance<32 && sight(this.world,eye(e),view)){
+        const {from,next}=threats.get(e)
+        const approach=next?Math.min(distance,range(next,point)):distance
+        nearest=Math.min(nearest,approach)
+        if(distance<38&&sight(this.world,from,view)){
           const bearing=Math.atan2(e.x-point.x,e.z-point.z)
-          exposed+=Math.abs(angle(e.yaw-bearing))<1.14?36:13
+          exposed+=(Math.abs(angle(e.yaw-bearing))<1.14?48:19)+(e.shot<.65?11:0)
+        }else if(next&&approach<24&&sight(this.world,next,view)){
+          exposed+=17
         }
       }
       if(blocked)continue
       const ownSide=(p.team?-point.z:point.z)
       const recent=clamp((4-this.time+(this.usedSpawns.get(point)??-99))/4)
-      const score=this.random()*7+Math.min(23,nearest)*1.23+Math.min(28,ownSide)*.14-
-        Math.max(0,11-nearest)*8-Math.max(0,friend-8)*.33-exposed-recent*17
+      const score=this.random()*5+Math.min(26,nearest)*1.34+Math.min(28,ownSide)*.16-
+        Math.max(0,14-nearest)*8-Math.max(0,friend-9)*.33-exposed-recent*17
       if(score>high){high=score;best=point}
     }
     return best??this.world.start
@@ -161,6 +178,7 @@ export class Simulation {
       killerTeam:killer.team,victimTeam:victim.team,critical,combo:killer.combo,streak:killer.streak},killer)
     this.emit('eliminated',{to:victim.id,by:killer.name},victim)
     if(count>=this.goal){this.finish(killer.team);return}
+    earnRecon(this,killer)
     const lead=this.score[0]===this.score[1]?-1:this.score[0]>this.score[1]?0:1
     if(count===this.goal-1)this.announce('last',killer.team)
     else if(count===this.goal/2&&lead===killer.team)this.announce('half',killer.team)
@@ -171,13 +189,13 @@ export class Simulation {
   fire(p,origin,d) {
     p.stats.shots++
     const wall=rayScene(this.world,origin,d,115)
-    let distance=wall.distance,target=null,critical=false
+    let distance=wall.distance,target=null,critical=false,leg=false,protectedHit=false
     // To compensate for transit and interpolation only, rewind other players
     // a short bounded amount. Never rewind a respawn or a world collider.
     const delay=this.online&&!p.bot?Math.min(this.history.length,Math.round(clamp(this.lag[p.id],0,.16)/TICK)):0
     const history=delay?this.history[this.history.length-delay]:null
     for(const e of this.players){
-      if(e.team===p.team||e.death>=0||e.shield>0)continue
+      if(e.team===p.team||e.death>=0)continue
       const old=history?.[e.id]
       const q=old?.life===e.life&&old.death<0?old:e
       const hy=q.y+playerHeight(q)
@@ -188,15 +206,25 @@ export class Simulation {
         capsule(origin,d,q.x,q.z,q.y+.215,q.y+Math.min(.9,(hy-q.y)*.55),.23))
       const t=Math.min(head,body)
       if(t<distance){
+        // Keep spawn protection transparent to other shots, but explain
+        // why a clean hit on a newly spawned opponent did no damage.
+        if(e.shield>0){protectedHit=true;continue}
         target=e;distance=t
-        critical=head<wall.distance && head<body+.115
+        const impactY=origin.y+d.y*t
+        // Overlapping capsule caps alone must not turn a sliding chest
+        // into a headshot. Prefer the head only up near the jaw.
+        critical=head<wall.distance && (head<=body||head<body+.115&&impactY>=hy-.158)
+        // Use the stance and elevation from the same frame as the hit.
+        leg=impactY<q.y+(hy-q.y)*.49
       }
     }
     const point=at(origin,d,distance)
-    this.emit('fire',{origin,d,point,weapon:p.weapon},p)
+    this.emit('fire',{origin,d,point,weapon:p.weapon,serial:p.stats.shots,life:p.life},p)
     if(target){
       p.stats.hits++
-      this.damage(p,target,origin,point,damageAt(gun(p),critical,distance),critical)
+      this.damage(p,target,origin,point,damageAt(gun(p),critical,distance,leg),critical)
+    }else if(protectedHit){
+      this.emit('protected',{to:p.id},p)
     }else if(wall.box||wall.ground){
       this.emit('impact',{point,kind:wall.box?.surface??'snow',normal:normalAt(point,wall.box)},p)
     }
@@ -226,7 +254,7 @@ export class Simulation {
     q.touches.set(p.id,this.time)
     p.hit=0;p.critical=critical;p.frag=q.health===0;p.deal=amount
     this.emit('impact',{point,kind:'unit',melee,critical,kill:p.frag},p)
-    this.emit('hit',{to:p.id,critical,melee,kill:p.frag},p)
+    this.emit('hit',{to:p.id,critical,melee,kill:p.frag,weapon:melee?null:p.weapon},p)
     this.emit('damage',{point:origin,to:q.id,dir:q.impactDir,power:q.impactPower},q)
     if(p.frag)this.eliminate(p,q,critical)
   }
@@ -294,7 +322,7 @@ export class Simulation {
       if(this.winner!==null)break
     }
     this.current=null
-    if(this.winner===null)tickSignal(this)
+    if(this.winner===null){tickSignal(this);updateRecon(this)}
     if(this.online) {
       this.history.push(this.players.map(({x,y,z,crouch,slide,yaw,life,death})=>({x,y,z,crouch,slide,yaw,life,death})))
       if(this.history.length>12)this.history.shift()

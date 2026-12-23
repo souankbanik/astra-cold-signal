@@ -12,6 +12,7 @@ import {weapons} from './game/weapons.js'
 import { $,bindMenu,preferences,recordRun,setProgress,clock } from './interface/menu.js'
 import { Lobby } from './interface/lobby.js'
 import { Hud } from './interface/hud.js'
+import {createStartup} from './interface/startup.js'
 import { Mixer } from './audio/mixer.js'
 import { Input } from './game/input.js'
 import { Simulation,TICK } from './game/simulation.js'
@@ -19,6 +20,7 @@ import { RemoteMatch } from './net/remote.js'
 import { EDGES, normalizeCode,VALID_CODE } from './net/protocol.js'
 
 const settings=preferences()
+const startup=createStartup(settings)
 const sound=new Mixer(settings)
 const canvas=$('viewport')
 const layers=['home','online','loading','pause','summary','error','cover']
@@ -30,13 +32,20 @@ let entry,launchTime,progress=0,loadingError
 let state='menu',sim,gfx,world,graphicsReady
 let prev=0,accumulator=0,frozen=false,version=0,seed
 const input=new Input(canvas,settings,{
-  active:()=>state==='playing',loading:()=>state==='loading',pause,confirm,menuPad:pad=>menu.pad(pad),
+  active:()=>state==='playing',match:()=>sim,loading:()=>state==='loading',pause,confirm,menuPad:pad=>menu.pad(pad),
   map:()=>hud.mapBounds,cancel:()=>lobby.room?lobby.leave():home()
 })
 const hud=new Hud($('hud'),settings,input)
 const menu=bindMenu(settings,{
   resume,deploy:e=>deploy(e),home,section:show,foley:(...args)=>sound.staging(...args),multiplayer:()=>lobby.open(),
   cue:name=>sound.ui(name),
+  stageProgress:startup.progress,
+  stageFailure:startup.failure,
+  stageReady(integrated){
+    startup.reveal(()=>{
+      if(!integrated&&!navigator.connection?.saveData&&!document.hidden)prepareArena().catch(()=>{})
+    })
+  },
   change(key){
     sound.configure()
     if(key==='quality')gfx?.configure()
@@ -46,13 +55,14 @@ const menu=bindMenu(settings,{
 })
 const lobby=new Lobby(settings,{show,cancel,home,prime,deploy:()=>deploy(null,true),snapshot})
 function confirm(){
-  if($('drawer').open||menu.confirm())return
+  if(startup.active||$('drawer').open||menu.confirm())return
   if(state==='menu'||state==='summary')deploy()
   else if(state==='paused')resume()
   else if(state==='network'&&lobby.room)lobby.launch()
 }
 function show(next){
   if(entry)skipEntry()
+  if(next==='menu'||next==='network')startup.start()
   state=next
   if(next==='loading')$('loading').classList.toggle('still',settings.motion<.01)
   document.body.dataset.state=next
@@ -68,6 +78,7 @@ function show(next){
 function failed(error){
   if(state==='error')return
   console.error(error)
+  if(startup.active){startup.failure(error);return}
   cancel()
   lobby.reset()
   show('error')
@@ -198,6 +209,7 @@ function prepareArena(){
   })
 }
 async function deploy(e,online=false){
+  if(startup.active&&!online)return
   if(!online&&state==='summary'&&lobby.room){
     cancel()
     if(lobby.room.host===lobby.room.me&&lobby.room.phase==='results'){
@@ -263,7 +275,7 @@ function play(dt){
   if(!background)gfx.sync(sim,Math.min(dt,.079))
   for(const e of sim.events){
     hud.event(e,sim.time)
-    if(!background||e.type==='finish')sound.event(e,sim.player)
+    if(!e.confirmed&&(!background||e.type==='finish'))sound.event(e,sim.player)
   }
   sim.events.length=0
   if(!background){
@@ -292,9 +304,13 @@ function frame(time){
     // Do not leave a frozen HUD if the renderer or a frame callback fails.
     failed(error)
   }
-  if(state!=='error')requestAnimationFrame(frame)
+  if(state!=='error'&&!startup.failed)requestAnimationFrame(frame)
 }
 function renderFrame(time,dt){
+  if(startup.active){
+    if(!startup.failed)menu.draw(time)
+    return
+  }
   input.pollPad()
   if(entry){
     if(input.padPrevious.some(Boolean))skipEntry()
@@ -343,7 +359,6 @@ document.addEventListener('visibilitychange',()=>sound.configure())
 $('loading-cancel').onclick=()=>lobby.room?lobby.leave():home()
 window.addEventListener('pagehide',()=>lobby.reset())
 show('menu')
-$('startup').remove()
 const invite=normalizeCode(new URLSearchParams(location.search).get('join'))
 if(VALID_CODE.test(invite))lobby.open(invite)
 requestAnimationFrame(frame)
@@ -351,7 +366,9 @@ requestAnimationFrame(frame)
 const prepare=()=>{
   sound.preload()
   if(navigator.connection?.saveData||document.hidden||state==='error')return
-  prepareArena().catch(()=>{})
+  import('./world/graphics.js').then(module=>{
+    if(!graphicsReady)module.prefetchArena()
+  }).catch(()=>{})
 }
 // Start downloads early but keep the first two paints free for interaction.
 requestAnimationFrame(()=>requestAnimationFrame(prepare))

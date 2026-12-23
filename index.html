@@ -9,19 +9,49 @@
   <meta name="theme-color" content="#08161c">
   <meta name="description" content="Team Deathmatch at Kestrel Ridge. Take on the bots or start a private match with friends.">
   <link rel="icon" href="/art/mark.svg" type="image/svg+xml">
-  <link rel="preload" href="/art/kestrel-hold.webp" as="image" fetchpriority="high">
+  <link rel="preload" href="/art/cold-signal.webp" as="image" fetchpriority="high">
+  <link rel="preload" href="/art/rook.glb" as="fetch" crossorigin>
   <title>ASTRA — Cold Signal</title>
   <style>html,body{background:#08151c;color:#eef2f3;margin:0} #game{visibility:hidden}[hidden]{display:none!important}</style>
   <style>
-    #startup{position:fixed;inset:0;z-index:30;background:radial-gradient(ellipse at 50% 95%,#223c46,#0b1a20 53%,#050e11);display:grid;place-content:center;justify-items:center;color:#edf3f5;font:600 13px Arial,sans-serif;text-transform:uppercase}
-    #startup svg{width:72px;height:48px;margin-bottom:16px}
-    #startup strong{font:900 clamp(44px,7vw,94px)/1 Arial,sans-serif;letter-spacing:.055em}
-    #startup span{letter-spacing:.55em;padding-left:.55em;margin:14px 0 32px}
-    #startup button{margin-top:22px;padding:13px 28px;background:#ff8428;color:#06141c;border:0;font:700 15px Arial;cursor:pointer}
-    #startup i{width:100%;height:2px;background:#54656b;overflow:hidden}
-    #startup i:after{content:"";display:block;width:46%;height:100%;background:#ff852d;animation:boot 1.3s ease-in-out infinite alternate}
-    @keyframes boot{to{transform:translateX(118%)}}
-    @media(prefers-reduced-motion:reduce){#startup i:after{animation:none}}
+    /* The first frame must work before the main bundle or its fonts arrive. */
+    #startup{--sx:max(5.2vw,env(safe-area-inset-left),env(safe-area-inset-right));--sy:max(6.8vh,env(safe-area-inset-bottom));--hot:#ff7035;position:fixed;inset:0;isolation:isolate;overflow:hidden;z-index:50;background:#08151c;color:#f4f6f3;font:500 clamp(11px,min(1.08vw,1.96vh),21px)/1.2 'IBM Plex Mono',Consolas,monospace;text-transform:uppercase;letter-spacing:.13em}
+    #game[inert]{visibility:hidden}
+    #startup.reveal~#game{visibility:visible}
+    #startup~#game #operator-view{transition:none}
+    #startup svg{display:block;stroke:none;fill:currentColor;height:auto}
+    #startup>img,#startup:before,#startup:after{position:absolute;inset:0;width:100%;height:100%;z-index:-3}
+    #startup>img{object-fit:cover;object-position:55% 43%}
+    #startup:before{content:"";z-index:-2;background:linear-gradient(0deg,#030d13fa,transparent 31%,transparent 78%,#04111776),linear-gradient(90deg,#04111880,transparent 52%)}
+    #startup:after{content:"";z-index:-1;inset:-120px auto auto -320px;width:calc(100% + 320px);height:calc(100% + 120px);background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='120'%3E%3Cpath stroke='%23def4ff' stroke-opacity='.35' stroke-linecap='round' d='M46 26l3 1m94 62l1 .5M189 42l4 1.5M301 63l1 .4M107 34l1 .4M52 107l6 2M228 103l1 .4m42 -103l4 1.5M6 67l.7 .3'/%3E%3C/svg%3E");animation:drift 3.8s linear infinite;pointer-events:none}
+    @keyframes drift{to{transform:translate3d(320px,120px,0)}}
+    #startup .boot-place{position:absolute;top:max(5.6vh,env(safe-area-inset-top));left:var(--sx);display:flex;align-items:center;gap:1.05em;color:#e2e9e9}
+    #startup .boot-place svg{width:2.7em}
+    #startup .boot-place span{padding:.18em 0 .18em 1.1em;border-left:1px solid #e3eef269;font-size:.91em}
+    #startup .boot-brand{width:min(36vw,68vh);position:absolute;top:46%;left:var(--sx);transform:translateY(-50%);filter:drop-shadow(0 3px 14px #03101766)}
+    #startup .boot-brand svg{width:100%}
+    #startup .boot-brand div{margin-top:4.2%;font:700 min(1.53vw,2.89vh)/1 'Barlow',Arial,sans-serif;letter-spacing:.46em;display:flex;align-items:center;white-space:nowrap;justify-content:space-between}
+    #startup .boot-brand div:before,#startup .boot-brand div:after{content:"";width:21%;height:max(2px,.115em);background:var(--hot)}
+    #startup .boot-brand div:before{margin-right:.46em}
+    #startup .boot-foot{position:absolute;inset:auto var(--sx) var(--sy)}
+    #startup .boot-row{display:flex;align-items:center;gap:1em;font-size:.97em;min-height:2.35em;margin-bottom:.65em}
+    #startup .boot-row svg{width:2.18em;fill:var(--hot)}
+    #startup .boot-number{margin-left:auto;letter-spacing:.015em;font:700 2.28em/.95 'Barlow Condensed','Arial Narrow',sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+    #startup .boot-number b{color:var(--hot);margin-left:.21em;font-size:.68em}
+    #boot-track{height:clamp(3px,.45vh,7px);background:#acbbc34f;position:relative}
+    #boot-track:before{content:"";position:absolute;top:calc(100% + 4px);height:3px;width:100%;background:repeating-linear-gradient(90deg,#f3f9ff6b 0 1px,transparent 1px 2.5%);border-right:1px solid #f3f9ff6b}
+    #boot-track i{display:block;width:100%;height:100%;background:linear-gradient(90deg,#ff5623,var(--hot) 80%,#ffc275);transform-origin:left;transform:scaleX(var(--progress,.01));transition:transform .16s ease-out;box-shadow:0 0 14px #ff602457}
+    #startup button{margin-bottom:.9em;padding:.75em 1.4em;background:var(--hot);color:#091317;border:0;font:700 1.17em 'Barlow',Arial,sans-serif;cursor:pointer;text-transform:uppercase;letter-spacing:.06em}
+    #startup button:is(:focus-visible,:hover){background:#ff9b5c;outline:2px solid #fff;outline-offset:3px}
+    #startup.still:after{animation:none}
+    @media(max-aspect-ratio:1/1){
+      #startup{--sx:7vw}
+      #startup>img{object-position:64% center}
+      #startup:before{background:linear-gradient(0deg,#030d13fa,#030d13a8 32%,transparent 68%,#06111b88)}
+      #startup .boot-brand{width:76vw;top:64%}
+      #startup .boot-brand div{font-size:3.24vw}
+    }
+    @media(prefers-reduced-motion:reduce){#startup:after{animation:none}#boot-track i{transition:none}}
   </style>
 </head>
 <body data-state="menu">
@@ -43,10 +73,31 @@
     <symbol id="mission" viewBox="0 0 24 24"><path d="M12 2 22 12 12 22 2 12z"/><path d="m8 13 4-5 4 5m-8 3 4-5 4 5"/></symbol>
     <symbol id="level" viewBox="0 0 24 24"><path d="m3 6 9 5 9-5M3 11l9 5 9-5M3 16l9 5 9-5"/></symbol>
   </defs></svg>
-  <div id="startup" role="status">
-    <svg viewBox="0 0 108 72" aria-hidden="true"><use href="#logo"/></svg>
-    <strong>ASTRA</strong><span>Cold Signal</span><i></i>
-    <button type="button" hidden>Reload game</button>
+  <div id="startup" aria-label="Loading ASTRA Cold Signal">
+    <img src="/art/cold-signal.webp" alt="" fetchpriority="high">
+    <div class="boot-place">
+      <svg viewBox="0 0 108 72" aria-hidden="true"><use href="#logo"/></svg>
+      <span>Kestrel Ridge</span>
+    </div>
+    <div class="boot-brand">
+      <svg viewBox="0 0 520 90" role="img" aria-label="ASTRA">
+        <path id="boot-a" d="M0 90 43 0H69L112 90H83L56 29 29 90ZM39 90 56 55 73 90Z" fill-rule="evenodd"/>
+        <path d="M206 0 196 21H140V34H195L205 44V78L193 90H114L124 69H178V55H124L113 44V12L125 0Z"/>
+        <path d="M215 0H305V22H273V90H246V22H205Z"/>
+        <path fill-rule="evenodd" d="M314 0H392L406 14V46L394 58H389L415 90H381L355 56H341V90H314ZM341 21V37H379V21Z"/>
+        <use href="#boot-a" x="408"/>
+      </svg>
+      <div>Cold Signal</div>
+    </div>
+    <div class="boot-foot">
+      <button type="button" hidden>Reload game</button>
+      <div class="boot-row">
+        <svg viewBox="0 0 36 16" aria-hidden="true"><path d="M0 16 8 0H15L7 16ZM11 16 19 0H26L18 16ZM22 16 30 0H36L28 16Z"/></svg>
+        <span id="boot-step" role="status">Initializing</span>
+        <div class="boot-number" aria-hidden="true"><span id="boot-percent">01</span><b>%</b></div>
+      </div>
+      <div id="boot-track" role="progressbar" aria-label="Game loading" aria-valuenow="1"><i></i></div>
+    </div>
   </div>
   <script>
     // A missing entry script cannot show the in-game retry screen.
@@ -56,16 +107,17 @@
       retry.onclick=()=>location.reload()
       const offer=()=>{
         if(!start.isConnected)return
-        start.querySelector('span').textContent='Taking longer than expected'
+        start.querySelector('#boot-step').textContent='Taking longer than expected'
         retry.hidden=false
       }
-      setTimeout(offer,15000)
+      const timeout=setTimeout(offer,15000)
+      start.addEventListener('booting',()=>clearTimeout(timeout),{once:true})
       window.addEventListener('error',event=>{
         if(event.target?.tagName==='SCRIPT'||event.target?.rel==='stylesheet')offer()
       },true)
     })()
   </script>
-  <main id="game">
+  <main id="game" inert aria-busy="true">
     <canvas id="viewport" aria-label="Three-dimensional match view" tabindex="-1"></canvas>
     <canvas id="hud" aria-hidden="true"></canvas>
     <div id="touch" hidden></div>

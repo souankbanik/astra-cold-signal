@@ -2,6 +2,8 @@ import { angle, clamp, range, seededRandom } from './math.js'
 import { objective,stormStrength } from './signal.js'
 import { eye } from './player.js'
 import { freeAt, sight } from './collision.js'
+import {lowCover} from './traversal.js'
+import {gun} from './weapons.js'
 
 // Decisions go through the same controls as a human. Only the simulation
 // owns movement, equipment, damage, tags and the score. Each life gets its
@@ -25,7 +27,8 @@ function spawn(sim,p) {
   const lane=team.length===1 ? 0 : 2*rank/(team.length-1)-1
   const mind={
     sim,life:p.life,team:p.team,random,skill:skills[sim.difficulty]||skills[1],
-    lane,heading:p.z>0?-1:1,range:9+random()*6,
+    lane,heading:p.z>0?-1:1,range:p.primary===1?4.8+random()*3:p.primary===2?16+random()*4:9+random()*6,
+    shortcutAt:0,landing:null,
     target:null,visible:false,last:null,heard:null,nextSense:0,
     ready:0,aimAt:null,biasX:0,biasY:0,nextAim:0,look:p.yaw,pitch:0,
     burstEnd:0,nextBurst:0,nextCall:0,nextPulse:0,
@@ -52,7 +55,7 @@ function perceive(sim,p,m) {
   for(const q of sim.players) {
     if(q.team===p.team || !live(q))continue
     const d=range(p,q)
-    if(d>(p.thermal>0?32:skill.vision*(1-.52*stormStrength(sim))))continue
+    if(d>(p.thermal>0?32:(skill.vision+(p.primary===2?5:0))*(1-.52*stormStrength(sim))))continue
     const fov=Math.abs(angle(to(p,q)-p.yaw))
     const sound=q.shot<.18?18:q.sprint>.65&&q.move>.3&&q.grounded?7:0
     if(sound-d>volume){heard=q;volume=sound-d}
@@ -63,6 +66,18 @@ function perceive(sim,p,m) {
     if(d<9.2 && !q.shield)near++
     const weight=d+fov*5+(q.shield>0?16:0)-(q.id===m.target?5:0)-(q.shot<.3?2.4:0)
     if(weight<score){score=weight;seen=q;point=spot}
+  }
+  const scan=sim.recon?.[p.team]
+  if(scan&&scan.time!==m.lastScan&&now>=scan.time+skill.reaction){
+    m.lastScan=scan.time
+    // The same old radar fix as the human player gets, never a live target.
+    let closest=18
+    for(const fix of scan.contacts){
+      const distance=range(fix,p)
+      if(distance>=closest)continue
+      closest=distance
+      m.heard=remember(m,fix,scan.time)
+    }
   }
   if(heard)m.heard=remember(m,heard,now,2.9)
   if(p.hurt<.115 && Number.isFinite(p.impactDir)){
@@ -77,7 +92,7 @@ function perceive(sim,p,m) {
     return
   }
   if(m.target!==seen.id || m.targetLife!==seen.life){
-    m.ready=now+skill.reaction*(.8+.47*r())
+    m.ready=now+skill.reaction*(.8+.47*r())+(p.primary===2?.18:0)
     m.target=seen.id
     m.targetLife=seen.life
     m.burstEnd=m.nextAim=0
@@ -191,7 +206,8 @@ function evade(sim,p,m,enemy) {
     m.sideSpeed=r()<.19?.12:.55+.44*r()
     if(r()<.12 && distance>6)m.duck=now+.23+r()*.3
   }
-  const forward=distance<4.5?-.95:clamp((distance-m.range)*.15,-.74,.78)
+  const forward=distance<(p.primary===1?2.65:4.5)?-.95:clamp((distance-m.range)*.16,-.74,.87)
+  if(p.primary===2&&distance>14) m.sideSpeed=Math.min(m.sideSpeed,.42)
   let right=m.sideSpeed*m.side
   let x=dx*forward-dz*right,z=dz*forward+dx*right
   if(!freeAt(sim.world,p.x+x*.8,p.z+z*.8,.35)){
@@ -274,12 +290,42 @@ function traverse(sim,p,m,cmd) {
   m.look=to(p,aim)+(marker?.045:.217)*sweep
   m.pitch=.016*Math.sin(now*1.6+p.id)-.019
   let speed=1/Math.max(.43,range(p,next))
-  cmd.run=!m.cover && !marker && range(next,p)>4 && p.hurt>1.1 && Math.sin(p.id+now*.67)>.46
+  cmd.run=!m.cover && !marker && range(next,p)>4 && p.hurt>1.1 && (p.primary===1||Math.sin(p.id+now*.67)>.46)
   if(now>=m.nextSlide && cmd.run && p.sprint>.83 && p.grounded && range(next,p)>4){
     m.nextSlide=now+8+m.random()*10
     cmd.duckPressed=m.random()<.42
   }
   return {x:(next.x-p.x)*speed,z:(next.z-p.z)*speed}
+}
+
+// A direct line to a later waypoint can replace a detour around low
+// cover. Verify head clearance and a free landing before committing. The
+// controller still has to jump, turn and collide like any local player.
+function vaultRoute(sim,p,m,walk,cmd){
+  const now=sim.time
+  if(m.visible||m.cover||cmd.crouch||p.sliding>0||p.reload){m.landing=null;return walk}
+  if(m.landing&&now>=m.landing.until){
+    m.landing=null
+    clearPath(m)
+    return walk
+  }
+  if(!m.landing&&p.grounded&&p.y===0&&m.path.length>1&&now>=m.shortcutAt){
+    m.shortcutAt=now+.09
+    const q=m.path[1],d=range(p,q)
+    if(d<2||d>17)return walk
+    const x=(q.x-p.x)/d,z=(q.z-p.z)/d
+    if(-x*Math.sin(p.yaw)-z*Math.cos(p.yaw)<.54||!lowCover(sim.world,p,x,z))return walk
+    const end={x:p.x+x*3.35,z:p.z+z*3.35}
+    if(!freeAt(sim.world,end.x,end.z,.39)||!sight(sim.world,at(p,1.19),at(end,1.19),.34))return walk
+    m.landing={x,z,until:now+.68}
+    cmd.jump=true
+    cmd.duckPressed=false
+  }
+  if(!m.landing)return walk
+  const {x,z}=m.landing
+  cmd.run=true
+  m.look=Math.atan2(-x,-z)
+  return {x,z}
 }
 
 function avoid(sim,p,m,walk,cmd){
@@ -334,13 +380,20 @@ function face(sim,p,m,dt,cmd) {
     const d=Math.max(.15,range(origin,target))
     if(now>=m.nextAim) {
       m.nextAim=now+.22+r()*.17
-      const cone=skill.spread*(.9+.2*Math.sin(p.id+now))+.183/(d+.35)
+      // Marksmen take deliberate shots. A rushing SMG is less precise
+      // at distance, but closes the gap before starting its next burst.
+      const focus=p.primary===2?.57:p.primary===1?1.06:1
+      const cone=skill.spread*focus*(.9+.2*Math.sin(p.id+now))+.183/(d+.35)
       m.biasX=(r()*2-1)*cone
       m.biasY=(r()*2-1.21)*cone*.46
     }
     m.look=to(origin,target)+m.biasX-p.kickYaw*.45
     m.pitch=Math.atan2(target.y-origin.y,d)+m.biasY-p.kick*.55
-    cmd.aim=d>6.1 && !cmd.run && now>m.ready-.144
+    cmd.aim=d>(p.primary===2?3.7:6.1) && !cmd.run && now>m.ready-.144
+    if(p.primary===1&&d<1.55&&!m.protected&&now>=m.ready&&!p.meleeWait&&Math.abs(angle(p.yaw-m.look))<.45){
+      cmd.melee=true
+      return
+    }
     if(m.near>0 && !p.pulse && now>m.nextPulse && now>m.ready){
       m.nextPulse=now+3.25
       cmd.pulse=r()<skill.pulse*(m.near>1?1.5:.58)
@@ -374,11 +427,12 @@ export function botControls(sim,p,dt) {
     perceive(sim,p,m)
     seekCover(sim,p,m)
   }
-  const walk=traverse(sim,p,m,cmd)
+  let walk=traverse(sim,p,m,cmd)
   if(m.duck>sim.time)cmd.crouch=true
+  walk=vaultRoute(sim,p,m,walk,cmd)
   face(sim,p,m,dt,cmd)
   if(objective(sim)&&!p.pulse&&sim.time>sim.signal.end-24-(p.id%4)*1.9)cmd.pulse=true
   avoid(sim,p,m,walk,cmd)
-  cmd.reload=!p.reload && !cmd.fire && (p.ammo===0||p.ammo<11 && !m.visible && p.shot>.47)
+  cmd.reload=!p.reload && !cmd.fire && (p.ammo===0||p.ammo<gun(p).mag*.35 && !m.visible && p.shot>.47)
   return cmd
 }

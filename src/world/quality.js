@@ -1,3 +1,12 @@
+export function rendererId(renderer){
+  const gl=renderer.getContext(),info=gl.getExtension('WEBGL_debug_renderer_info')
+  return info?gl.getParameter(info.UNMASKED_RENDERER_WEBGL):''
+}
+export function integratedGraphics(id){
+  return /(?:U?HD) Graphics|swiftshader|llvmpipe|Mali|Adreno|PowerVR/i.test(id)
+    ||matchMedia('(pointer: coarse)').matches
+}
+
 // Keep HUD text at display resolution. Only scale the 3D scene.
 export function initialLevel(quality,slow){
   return quality<0?(slow?0:2):quality

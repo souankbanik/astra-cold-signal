@@ -1,5 +1,6 @@
 import { clamp } from './math.js'
 import { look } from './player.js'
+import { precisionGain } from './precision.js'
 
 const keys = new Set(['KeyW','KeyS','KeyA','KeyD','KeyC','KeyQ','KeyE','KeyV','KeyG','Digit1','Digit2','Digit3','KeyF','KeyR','KeyP','KeyX',
   'ArrowUp','ArrowDown','ArrowRight','ArrowLeft','ShiftLeft','ShiftRight','Space','ControlLeft','ControlRight'])
@@ -137,6 +138,7 @@ export class Input {
       // Some browsers drop mouseup when focus or pointer capture changes.
       // Reconcile the held state from the next trusted mouse movement.
       if(e.isTrusted&&!(e.buttons&2))this.right=false
+      if(e.isTrusted&&!(e.buttons&1))this.left=false
       if(document.pointerLockElement===canvas||(this.dragMode&&e.buttons)){
         if(performance.now()-this.lastLock<36)return
         this.dx+=clamp(e.movementX,-900,900)
@@ -439,7 +441,7 @@ export class Input {
         const [x,y]=stick(dx/rad,dy/rad,.085)
         this.touchPos={x,y}
         this.joystick.style.transform='translate('+x*rad+'px,'+y*rad+'px)'
-      }else if(pt.type==='look'||pt.type==='fire'){
+      }else if(pt.type==='look'||pt.type==='fire'||pt.type==='ads'){
         this.dx+=dx*2.14;this.dy+=dy*2.14
         pt.x=e.clientX;pt.y=e.clientY
       }
@@ -461,10 +463,15 @@ export class Input {
     const keys=this.keys,pad=this.pad
     const key=(code)=>+keys.has(code)
     const hor=key('ArrowRight')-key('ArrowLeft'),ver=key('ArrowDown')-key('ArrowUp')
-    const sensitivity=this.settings.sensitivity
-    const curve=v=>v*Math.abs(v)
-    const x=(this.dx*.00205+dt*(hor*1.76+curve(pad.lookX)*3.35))*sensitivity
-    const y=(this.dy*.00205+dt*(ver*1.43+curve(pad.lookY)*2.45))*sensitivity
+    const sensitivity=this.settings.sensitivity*(1+((this.settings.adsSensitivity??1)-1)*p.ads)
+    const curve=v=>v*(.21+.79*Math.abs(v))
+    const touch=this.touchMode&&(this.dx||this.dy)
+    const stick=dt&&(pad.lookX||pad.lookY)
+    const gain=this.settings.aimSlowdown&&(touch||stick)?precisionGain(this.cb.match?.(),p):1
+    // Keep mouse counts and keyboard turns independent of a connected pad.
+    const factor=this.touchMode?.00205*gain:.00205
+    const x=(this.dx*factor+dt*(hor*1.76+curve(pad.lookX)*3.94*gain))*sensitivity
+    const y=(this.dy*factor+dt*(ver*1.43+curve(pad.lookY)*2.72*gain))*sensitivity
     this.dx=this.dy=0
     look(p,x,y*(this.settings.invert?-1:1))
   }

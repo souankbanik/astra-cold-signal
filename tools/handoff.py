@@ -27,7 +27,7 @@ for folder in ["src", "api", "server", "tests", "qa", "tools"]:
     collect(folder, {".js", ".mjs", ".css", ".html", ".py", ".md"})
 collect("public", {".glb", ".webp", ".jpg", ".svg", ".png", ".mesh", ".bin", ".ogg", ".webmanifest", ".md", ".txt"})
 collect("art", {".jpg", ".json", ".png", ".md"})
-collect("tools/field-recordings", {".mp3"})
+collect("tools/field-recordings", {".mp3", ".opus", ".json"})
 collect("tools/narration/tdm", {".wav"})
 files.update(name for name in ["qa/viewmodel/.gitignore", "tools/score/.gitignore"]
              if (root / name).is_file())
