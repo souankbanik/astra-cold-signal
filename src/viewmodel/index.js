@@ -13,8 +13,8 @@ const blend = T.MathUtils.lerp
 const models=[['body','cassette','leafL','leafR'],['vex','vexCell'],['rail','railCell'],['auto','slide']]
 const muzzleZ=[-48,-40.8,-79.0,-20.1]
 const aimZ=[-32.7,-29.85,-31.9,-33.2]
-const recoilScale=[1.16,.83,1.84,1.6]
-const recoilSpeed=[42,59,35,49]
+const recoilScale=[1.49,1.06,2.36,1.94]
+const recoilSpeed=[36,52,27,40]
 const muzzleRise=[.042,.03,.037,.071]
 
 // Dedicated centimetre-space pass. Draw after the world, with its depth cleared.

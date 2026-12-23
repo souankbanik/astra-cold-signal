@@ -26,6 +26,25 @@ function lane(id=1){
 }
 const speed=p=>Math.hypot(p.vx,p.vz)
 
+test('aimed shots kick distinctly and the sniper settles before rechambering',()=>{
+  const peaks=[]
+  for(const id of [0,1,2,3]){
+    const {p,tick}=lane(id===3?0:id)
+    if(id===3)tick({secondary:true},20)
+    tick({aim:true},24)
+    tick({aim:true,pressed:true})
+    peaks.push(p.kick)
+    if(id===2){
+      tick({aim:true},3)
+      assert.ok(p.kick>.035)
+      tick({aim:true},41)
+      assert.ok(p.kick<.00002)
+    }
+  }
+  const [rifle,smg,sniper,pistol]=peaks
+  assert.ok(sniper>pistol&&pistol>rifle&&rifle>smg&&smg>.006)
+})
+
 test('SMG fires at a steady 900 rpm and recentres on the new look direction',()=>{
   const {p,tick,shots}=lane()
   tick({fire:true,aim:true},60)

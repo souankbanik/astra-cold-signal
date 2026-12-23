@@ -53,7 +53,7 @@ function shoot(sim,p) {
   const rise=p.weapon===0?.88+.54*heat:p.weapon===1?.84+.32*heat:1
   const brace=(1-.29*p.ads)*(1-.16*p.crouch*(1-p.slide))
   p.bloom=Math.min(p.bloom+1,5)
-  p.kick=Math.min(.044,p.kick+w.kick*rise*brace)
+  p.kick=Math.min(.064,p.kick+w.kick*rise*brace)
   const lateral=w.drift[(w.mag-p.ammo-1)%w.drift.length]+(random()-.5)*.0014*(1-p.ads)
   p.kickYaw=clamp(p.kickYaw+lateral*brace*(.64+.45*heat),-.018,.018)
   sim.fire(p,origin,d)
@@ -118,7 +118,11 @@ export function updatePlayer(sim,p,input,dt) {
   // A short, readable climb during sustained fire, then a faster reset
   // between bursts. Look input always applies to the underlying aim.
   const recovering=p.shot>Math.min(.18,w.interval*1.25)
-  p.kick=damp(p.kick,0,recovering?13.8:p.weapon===0?6.35:7.9,dt)
+  // Hold the rifle impulse through the first few frames, even at 30 fps.
+  // The aim settles well before the next chambered shot.
+  const hold=p.weapon===2?.05:p.weapon===SIDEARM?.017:0
+  const returnRate=p.weapon===0?5.6:p.weapon===1?7.2:8
+  p.kick=damp(p.kick,0,recovering?13.8:returnRate,clamp(p.shot-hold,0,dt))
   p.kickYaw=damp(p.kickYaw,0,recovering?16:9.4,dt)
   p.comboTime=Math.max(0,p.comboTime-dt)
   if(!p.comboTime)p.combo=0
